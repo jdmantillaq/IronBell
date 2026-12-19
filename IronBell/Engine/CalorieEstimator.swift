@@ -33,7 +33,7 @@ enum CalorieEstimator {
         guard let item = step.item else { return (restMET - 1) * seconds / 60 }
         let effort = met(for: item.exercise)
         let work = format.isEMOM
-            ? min(seconds, item.target.estimatedSeconds(perSide: item.exercise.perSide))
+            ? min(seconds, item.estimatedSeconds)
             : seconds
         let recovery = min(effort, restMET)
         return ((effort - 1) * work + (recovery - 1) * (seconds - work)) / 60

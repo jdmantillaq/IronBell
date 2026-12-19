@@ -31,10 +31,10 @@ enum RepTarget: Hashable, Codable {
     }
 
     /// A rough estimate in seconds, used for planning durations.
-    func estimatedSeconds(perSide: Bool) -> Double {
+    func estimatedSeconds(perSide: Bool, secondsPerRep: Double = 2.8) -> Double {
         let sides = perSide ? 2.0 : 1.0
         switch self {
-        case .reps(let n): return Double(n) * 2.8 * sides
+        case .reps(let n): return Double(n) * secondsPerRep * sides
         case .seconds(let s): return Double(s) * sides
         case .meters(let m): return Double(m) / 3.5
         }

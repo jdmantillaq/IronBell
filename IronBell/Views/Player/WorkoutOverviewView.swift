@@ -122,7 +122,8 @@ struct WorkoutOverviewView<Footer: View>: View {
                     .font(.headline)
                 Text(warmUp.map { "You'll begin with a guided \(minutes($0))-minute warm-up. " } ?? ""
                      + "Clear some floor space, have water nearby and set out your equipment. "
-                     + "The app moves you through every exercise and rest on its own.")
+                     + "The app moves you through every exercise and rest on its own. "
+                     + "Suggested weights are a ceiling, not a target: go lighter if your form slips, and stop if anything hurts.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

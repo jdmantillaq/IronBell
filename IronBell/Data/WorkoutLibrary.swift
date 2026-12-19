@@ -69,15 +69,28 @@ enum WorkoutLibrary {
             ]
         ),
         Workout(
+            id: "stand-tall", name: "Stand Tall", tagline: "Get up, lock out, then swing.",
+            details: "Turkish get-ups and windmills on both sides for a strong, stable overhead position, followed by a short swing-squat-push AMRAP. Use a light bell or dumbbell for the get-ups.",
+            focus: .fullBody, difficulty: 2,
+            parts: [
+                WorkoutPart(title: "Strength", format: .sets(sets: 3, rest: 60), items: [
+                    .reps("tgu", 2), .reps("windmill", 3)
+                ], scored: false),
+                WorkoutPart(title: "WOD", format: .amrap(minutes: 8), items: [
+                    .reps("one_arm_swing", 10), .reps("goblet_squat", 8), .reps("push_up", 8)
+                ])
+            ]
+        ),
+        Workout(
             id: "press-builder", name: "Press Builder", tagline: "Stronger shoulders, stronger back.",
-            details: "Heavy presses balanced with rows, then a short pushing finisher.",
+            details: "Heavy presses balanced with rows and a Turkish get-up on each side for shoulder stability, then a short pushing finisher.",
             focus: .upper, difficulty: 2,
             parts: [
                 WorkoutPart(title: "Warm-up", format: .intervals(work: 30, rest: 10, rounds: 1), items: [
                     .secs("halo", 30), .secs("inchworm", 30), .secs("band_pull_apart", 30), .secs("push_up", 30)
                 ], scored: false),
                 WorkoutPart(title: "Strength", format: .sets(sets: 5, rest: 90), items: [
-                    .reps("strict_press", 5, .heavy), .reps("bent_row", 8, .heavy)
+                    .reps("strict_press", 5, .heavy), .reps("bent_row", 8, .heavy), .reps("tgu", 1)
                 ], scored: false),
                 WorkoutPart(title: "Finisher", format: .amrap(minutes: 6), items: [
                     .reps("push_press", 6), .reps("push_up", 8), .reps("renegade_row", 4)

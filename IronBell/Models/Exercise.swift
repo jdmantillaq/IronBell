@@ -143,6 +143,12 @@ struct Exercise: Identifiable, Hashable {
 
     var usesPair: Bool { requirements.contains(.kettlebellPair) }
 
+    /// Typical time for one rep (one side, for one-sided moves), used to plan workout durations.
+    /// Most movements take about 3 s; a Turkish get-up is a slow grind of roughly 30 s per side.
+    var secondsPerRep: Double {
+        id == "tgu" ? 30 : 2.8
+    }
+
     var isBodyweight: Bool { requirements.isEmpty }
 
     static func == (lhs: Exercise, rhs: Exercise) -> Bool { lhs.id == rhs.id }

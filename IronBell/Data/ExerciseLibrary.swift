@@ -341,7 +341,8 @@ enum ExerciseLibrary {
         Exercise(
             id: "tgu", name: "Turkish Get-Up", category: .core,
             requires: [.kettlebell], muscles: [.shoulders, .core, .glutes, .obliques],
-            difficulty: 3, perSide: true, load: .light, icon: "figure.core.training",
+            // Intermediate with a light bell or dumbbell, so the coach can program it beyond advanced athletes.
+            difficulty: 2, perSide: true, load: .light, icon: "figure.core.training",
             summary: "A slow, deliberate move from lying to standing with the bell locked out overhead. The ultimate stability builder.",
             steps: [
                 "Lie down, press the bell up with one arm, and bend that knee with the foot flat.",

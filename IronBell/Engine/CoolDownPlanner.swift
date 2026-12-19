@@ -33,8 +33,10 @@ struct RoutinePlanner {
         var moves: [Exercise] = []
         func add(_ options: [String]) {
             for id in options where !used.contains(id) {
+                // Bell moves only when the athlete owns a bell light enough for a warm-up at their level.
                 guard let move = ExerciseLibrary.exercise(id), profile.canDo(move),
-                      !move.usesKettlebell || hasBell else { continue }
+                      !move.usesKettlebell || (hasBell && profile.safeWeight(for: move, load: .light) != nil)
+                else { continue }
                 used.insert(id)
                 moves.append(move)
                 return
@@ -90,7 +92,7 @@ struct RoutinePlanner {
         let key = workout.id + (stage == .warmUp ? "-warmup" : "-cooldown")
         let items = moves.map { move in
             ResolvedItem(id: Self.stableUUID("\(key)-\(move.id)"), exercise: move, target: .seconds(work),
-                         weightKg: move.usesKettlebell ? profile.suggestedWeight(for: .light, pair: false) : nil,
+                         weightKg: move.usesKettlebell ? profile.safeWeight(for: move, load: .light) : nil,
                          original: nil)
         }
         return ResolvedPart(id: Self.stableUUID(key), title: stage.rawValue,

@@ -53,12 +53,23 @@ enum CoachGenerator {
         let available = profile.available
 
         func pick(_ pool: [String], _ count: Int, excluding: Set<String> = []) -> [String] {
-            let usable = pool.filter { id in
-                guard !excluding.contains(id), let ex = ExerciseLibrary.exercise(id) else { return false }
-                return ex.requirements.isSubset(of: available) && ex.difficulty <= maxDifficulty(profile.level)
+            let candidates = pool.compactMap { id -> Exercise? in
+                guard !excluding.contains(id), let ex = ExerciseLibrary.exercise(id) else { return nil }
+                return ex
             }
-            let source = usable.isEmpty ? pool.filter { !excluding.contains($0) } : usable
-            return Array(source.shuffled(using: &rng).prefix(count))
+            // Doable with the athlete's gear and bells (not only too-heavy ones).
+            let equipped = candidates.filter {
+                $0.requirements.isSubset(of: available) && !profile.ownsOnlyTooHeavyBells(for: $0)
+            }
+            let usable = equipped.filter { $0.difficulty <= maxDifficulty(profile.level) }
+            if !usable.isEmpty {
+                return Array(usable.map(\.id).shuffled(using: &rng).prefix(count))
+            }
+            // Nothing at their level: take the easiest equipped moves rather than random hard ones.
+            // (The resolver still swaps anything unsafe for an alternative.)
+            let easiest = (equipped.isEmpty ? candidates : equipped)
+                .sorted { $0.difficulty < $1.difficulty }
+            return Array(easiest.prefix(count).map(\.id))
         }
 
         // 1. Decide today's focus, avoiding repeats of recent sessions.
@@ -204,8 +215,9 @@ enum CoachGenerator {
             return WorkoutPart(title: "WOD", format: .emom(minutes: rounds * count, every: 60), items: items)
         case .forTime:
             let roundSeconds = base.reduce(0.0) { total, item in
-                let perSide = ExerciseLibrary.exercise(item.exerciseID)?.perSide ?? false
-                return total + item.target.estimatedSeconds(perSide: perSide)
+                let exercise = ExerciseLibrary.exercise(item.exerciseID)
+                return total + item.target.estimatedSeconds(perSide: exercise?.perSide ?? false,
+                                                            secondsPerRep: exercise?.secondsPerRep ?? 2.8)
             }
             let rounds = max(2, min(8, Int((Double(minutes * 60) * 0.8 / max(roundSeconds, 30)).rounded())))
             return WorkoutPart(title: "WOD", format: .forTime(rounds: rounds, capMinutes: minutes), items: base)

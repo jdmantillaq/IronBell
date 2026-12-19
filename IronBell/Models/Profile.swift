@@ -84,7 +84,10 @@ struct Profile: Codable, Equatable {
     var voiceCues = true
     var haptics = true
 
-    var effectiveIntensity: Double { level.multiplier * intensity }
+    /// Level × feedback multiplier, kept within safe bounds (see `LoadSafety.intensityRange`).
+    var effectiveIntensity: Double {
+        min(max(level.multiplier * intensity, LoadSafety.intensityRange.lowerBound), LoadSafety.intensityRange.upperBound)
+    }
 
     /// Everything the athlete can currently do, derived from their equipment.
     var available: Set<Requirement> {
@@ -118,19 +121,6 @@ struct Profile: Codable, Equatable {
         exercise.requirements.isSubset(of: available)
     }
 
-    /// Picks a kettlebell from the athlete's collection for a given load.
-    func suggestedWeight(for load: Load, pair: Bool) -> Double? {
-        guard load != .none else { return nil }
-        let pool = kettlebells.filter { pair ? $0.count >= 2 : $0.count >= 1 }.map(\.weightKg)
-        let weights = Array(Set(pool)).sorted()
-        guard !weights.isEmpty else { return nil }
-        switch load {
-        case .none: return nil
-        case .light: return weights[0]
-        case .medium: return weights[(weights.count - 1) / 2]
-        case .heavy: return weights[weights.count - 1]
-        }
-    }
 
     var equipmentSummary: String {
         var parts: [String] = []

@@ -44,7 +44,7 @@ struct WorkoutDetailView: View {
 
                 if resolved.isAdapted {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Adapted to your equipment", systemImage: "wand.and.stars")
+                        Label("Adapted to your equipment and level", systemImage: "wand.and.stars")
                             .font(.headline)
                             .foregroundStyle(.mint)
                         ForEach(resolved.substitutions) { item in

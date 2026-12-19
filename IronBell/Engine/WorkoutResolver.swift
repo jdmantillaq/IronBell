@@ -15,6 +15,11 @@ struct ResolvedItem: Identifiable, Hashable {
 
     var targetLabel: String { target.label(perSide: exercise.perSide) }
 
+    /// Rough time to complete this item once (both sides for one-sided moves).
+    var estimatedSeconds: Double {
+        target.estimatedSeconds(perSide: exercise.perSide, secondsPerRep: exercise.secondsPerRep)
+    }
+
     /// Kilograms moved by completing this item once.
     var volumeKg: Double {
         guard let w = weightKg else { return 0 }
@@ -37,14 +42,14 @@ struct ResolvedPart: Identifiable, Hashable {
         case .amrap(let m), .emom(let m, _):
             return Double(m * 60)
         case .forTime(let rounds, let cap):
-            let round = items.reduce(0) { $0 + $1.target.estimatedSeconds(perSide: $1.exercise.perSide) }
+            let round = items.reduce(0) { $0 + $1.estimatedSeconds }
             return min(Double(cap * 60), round * Double(rounds))
         case .intervals(let work, let rest, let rounds):
             // One-sided exercises take one interval per side.
             let holds = items.reduce(0) { $0 + ($1.exercise.perSide ? 2 : 1) }
             return Double(rounds * holds * (work + rest) - rest)
         case .sets(let sets, let rest):
-            let set = items.reduce(0) { $0 + $1.target.estimatedSeconds(perSide: $1.exercise.perSide) }
+            let set = items.reduce(0) { $0 + $1.estimatedSeconds }
             return Double(sets) * set + Double(max(0, sets - 1) * rest)
         }
     }
@@ -107,7 +112,7 @@ enum WorkoutResolver {
 
     static func resolve(_ item: WorkoutItem, available: Set<Requirement>, factor: Double, profile: Profile) -> ResolvedItem {
         let programmed = ExerciseLibrary.exercise(item.exerciseID) ?? fallback
-        let chosen = bestAvailable(for: programmed, available: available)
+        let chosen = safeChoice(for: programmed, profile: profile, available: available)
         var target = item.target
         if chosen.id != programmed.id {
             target = convert(target, from: programmed, to: chosen)
@@ -118,7 +123,8 @@ enum WorkoutResolver {
         if chosen.usesKettlebell {
             var load = item.load ?? chosen.defaultLoad
             if load == .none { load = .medium }
-            weight = profile.suggestedWeight(for: load, pair: chosen.usesPair)
+            // Never heavier than LoadSafety allows for this movement and level.
+            weight = profile.safeWeight(for: chosen, load: load)
         }
 
         return ResolvedItem(
@@ -183,23 +189,38 @@ enum WorkoutResolver {
 
     private static var fallback: Exercise { ExerciseLibrary.exercise("burpee")! }
 
-    static func bestAvailable(for exercise: Exercise, available: Set<Requirement>) -> Exercise {
-        if exercise.requirements.isSubset(of: available) { return exercise }
+    /// The programmed exercise when it's safe for this athlete, otherwise the closest alternative that is:
+    /// - the athlete has the equipment,
+    /// - it's at most one step above their level (`LoadSafety.maxDifficulty`),
+    /// - they own a bell light enough for it, if it needs one (`LoadSafety.maxKg`).
+    static func safeChoice(for exercise: Exercise, profile: Profile, available: Set<Requirement>) -> Exercise {
+        let maxDifficulty = LoadSafety.maxDifficulty(for: profile.level)
+        return bestAvailable(for: exercise) { candidate in
+            candidate.requirements.isSubset(of: available)
+                && candidate.difficulty <= maxDifficulty
+                && !profile.ownsOnlyTooHeavyBells(for: candidate)
+        }
+    }
 
-        // Breadth-first search through the substitution graph.
+    static func bestAvailable(for exercise: Exercise, available: Set<Requirement>) -> Exercise {
+        bestAvailable(for: exercise) { $0.requirements.isSubset(of: available) }
+    }
+
+    /// Breadth-first search through the substitution graph for the first exercise that passes `isSuitable`.
+    static func bestAvailable(for exercise: Exercise, where isSuitable: (Exercise) -> Bool) -> Exercise {
+        if isSuitable(exercise) { return exercise }
+
         var visited: Set<String> = [exercise.id]
         var queue = ExerciseLibrary.substitutes[exercise.id] ?? []
         while !queue.isEmpty {
             let id = queue.removeFirst()
             guard !visited.contains(id), let candidate = ExerciseLibrary.exercise(id) else { continue }
             visited.insert(id)
-            if candidate.requirements.isSubset(of: available) { return candidate }
+            if isSuitable(candidate) { return candidate }
             queue.append(contentsOf: ExerciseLibrary.substitutes[id] ?? [])
         }
 
-        if let sameCategory = ExerciseLibrary.all.first(where: {
-            $0.category == exercise.category && $0.requirements.isSubset(of: available)
-        }) {
+        if let sameCategory = ExerciseLibrary.all.first(where: { $0.category == exercise.category && isSuitable($0) }) {
             return sameCategory
         }
         return fallback

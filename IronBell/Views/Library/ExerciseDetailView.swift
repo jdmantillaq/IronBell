@@ -26,18 +26,7 @@ struct ExerciseDetailView: View {
                     }
                 }
 
-                if let weight = store.profile.suggestedWeight(for: exercise.defaultLoad, pair: exercise.usesPair),
-                   exercise.usesKettlebell {
-                    HStack {
-                        Image(systemName: "scalemass.fill").foregroundStyle(Color.ember)
-                        Text("Suggested from your bells: ")
-                            .foregroundStyle(.secondary)
-                        + Text(exercise.usesPair ? "2 × \(store.profile.unit.format(weight))" : store.profile.unit.format(weight))
-                            .bold()
-                    }
-                    .font(.subheadline)
-                    .card(padding: 12)
-                }
+                safetyNotes
 
                 section("Muscles worked") {
                     FlowChips(items: exercise.muscles.map(\.name))
@@ -109,6 +98,49 @@ struct ExerciseDetailView: View {
         .background(Color.black)
         .navigationTitle(exercise.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Suggested weight from the athlete's bells (within safe limits), or a caution when the move or the
+    /// bells are too much for their level.
+    @ViewBuilder
+    private var safetyNotes: some View {
+        let profile = store.profile
+        let unit = profile.unit
+        if exercise.difficulty > LoadSafety.maxDifficulty(for: profile.level) {
+            caution("This is an advanced movement. Workouts swap it for an easier alternative until you set your level higher. Learn it with a coach first.")
+        }
+        if exercise.usesKettlebell && exercise.defaultLoad != .none {
+            let limit = LoadSafety.maxKg(for: exercise, level: profile.level) - 0.5
+            let limitText = exercise.usesPair ? "2 × \(unit.format(limit))" : unit.format(limit)
+            if let weight = profile.safeWeight(for: exercise, load: exercise.defaultLoad) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Image(systemName: "scalemass.fill").foregroundStyle(Color.ember)
+                        Text("Suggested from your bells: ")
+                            .foregroundStyle(.secondary)
+                        + Text(exercise.usesPair ? "2 × \(unit.format(weight))" : unit.format(weight))
+                            .bold()
+                    }
+                    Text("Workouts won't go above \(limitText) for this move at your level. If you can't keep good form, go lighter.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .card(padding: 12)
+            } else if profile.ownsOnlyTooHeavyBells(for: exercise) {
+                caution("Your bells are too heavy for this move at your level (recommended up to \(limitText)). Workouts will swap it for a bodyweight alternative until you add a lighter bell.")
+            }
+        }
+    }
+
+    private func caution(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+        }
+        .font(.subheadline)
+        .card(padding: 12)
     }
 
     private var hero: some View {
