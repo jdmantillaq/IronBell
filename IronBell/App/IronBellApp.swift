@@ -1,4 +1,3 @@
-import PostHog
 import SwiftUI
 import SwiftData
 
@@ -12,19 +11,6 @@ struct IronBellApp: App {
             endpoint: FeedbackConfig.crashEndpoint,
             teamID: FeedbackConfig.teamID
         )
-        let config = PostHogConfig(projectToken: "ak_production_u_mErMfT_6TyZmK71xZiahK7gDqOATXTal243WB1eec", host: "https://apps.air.build/traffic")
-        config.captureApplicationLifecycleEvents = true
-        config.captureScreenViews = false
-        config.capturePushNotificationSubscriptions = false
-        config.capturePushNotificationOpened = false
-        config.sessionReplay = false
-        config.surveys = false
-        config.preloadFeatureFlags = false
-        config.sendFeatureFlagEvent = false
-        config.personProfiles = .never
-        config.setDefaultPersonProperties = false
-        config.disableGeoIp = true
-        PostHogSDK.shared.setup(config)
     }
 
     var body: some Scene {
@@ -58,19 +44,14 @@ struct MainTabView: View {
     var body: some View {
         TabView {
             TodayView()
-                .postHogScreenView("Coach")
                 .tabItem { Label("Coach", systemImage: "bolt.heart.fill") }
             WorkoutsView()
-                .postHogScreenView("Workouts")
                 .tabItem { Label("Workouts", systemImage: "flame.fill") }
             LibraryView()
-                .postHogScreenView("Exercises")
                 .tabItem { Label("Exercises", systemImage: "books.vertical.fill") }
             ProgressTabView()
-                .postHogScreenView("Progress")
                 .tabItem { Label("Progress", systemImage: "chart.bar.fill") }
             ProfileView()
-                .postHogScreenView("Profile")
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
         }
     }

@@ -1,4 +1,3 @@
-import PostHog
 import SwiftUI
 
 struct OnboardingView: View {
@@ -17,11 +16,11 @@ struct OnboardingView: View {
 
             Group {
                 switch step {
-                case 0: welcome.postHogScreenView("Onboarding Welcome")
-                case 1: goalStep.postHogScreenView("Onboarding Goal")
-                case 2: levelStep.postHogScreenView("Onboarding Level")
-                case 3: equipmentStep.postHogScreenView("Onboarding Equipment")
-                default: scheduleStep.postHogScreenView("Onboarding Schedule")
+                case 0: welcome
+                case 1: goalStep
+                case 2: levelStep
+                case 3: equipmentStep
+                default: scheduleStep
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
