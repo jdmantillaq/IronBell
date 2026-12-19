@@ -65,7 +65,7 @@ struct OnboardingView: View {
                     .shadow(color: .ember.opacity(0.5), radius: 30)
                 Image(systemName: "figure.strengthtraining.functional")
                     .font(.system(size: 64, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onEmber)
             }
             VStack(spacing: 10) {
                 Text("IronBell")
@@ -155,7 +155,7 @@ struct OnboardingView: View {
                                     .padding(.vertical, 14)
                                     .background(store.profile.trainingDaysPerWeek == n ? Color.ember : Color.cardRaised,
                                                 in: RoundedRectangle(cornerRadius: 12))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(store.profile.trainingDaysPerWeek == n ? Color.onEmber : .white)
                             }
                         }
                     }
@@ -206,7 +206,7 @@ struct OptionRow: View {
             HStack(spacing: 14) {
                 Image(systemName: icon)
                     .font(.title2)
-                    .foregroundStyle(selected ? .white : Color.ember)
+                    .foregroundStyle(selected ? Color.onEmber : Color.ember)
                     .frame(width: 48, height: 48)
                     .background(selected ? Color.ember : Color.ember.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {

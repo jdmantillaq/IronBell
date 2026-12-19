@@ -86,7 +86,7 @@ struct FilterPill: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(selected ? Color.ember : Color.card, in: Capsule())
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Color.onEmber : Color.primary)
         }
         .buttonStyle(.plain)
     }

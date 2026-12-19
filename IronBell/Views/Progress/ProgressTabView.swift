@@ -68,12 +68,15 @@ struct ProgressTabView: View {
                 }
                 .pickerStyle(.segmented)
 
+                // Read the accent here, in the view body, so the chart redraws when it changes;
+                // Chart builds its marks outside of SwiftUI's observation tracking.
+                let barColor = Color.ember
                 Chart(weeklyBuckets) { bucket in
                     BarMark(
                         x: .value("Week", bucket.start, unit: .weekOfYear),
                         y: .value(metric.rawValue, value(for: bucket))
                     )
-                    .foregroundStyle(Color.ember.gradient)
+                    .foregroundStyle(barColor.gradient)
                     .cornerRadius(4)
                 }
                 .chartXAxis {

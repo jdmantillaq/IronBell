@@ -18,7 +18,6 @@ struct IronBellApp: App {
             RootView()
                 .environment(store)
                 .preferredColorScheme(.dark)
-                .tint(Color.ember)
         }
         .modelContainer(for: WorkoutLog.self)
     }
@@ -29,14 +28,18 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        if store.profile.hasOnboarded {
-            MainTabView()
-                // Bring back any workouts saved to Apple Health that the app no longer has,
-                // e.g. after deleting and reinstalling IronBell.
-                .task { await HealthHistory.restore(into: context) }
-        } else {
-            OnboardingView()
+        Group {
+            if store.profile.hasOnboarded {
+                MainTabView()
+                    // Bring back any workouts saved to Apple Health that the app no longer has,
+                    // e.g. after deleting and reinstalling IronBell.
+                    .task { await HealthHistory.restore(into: context) }
+            } else {
+                OnboardingView()
+            }
         }
+        // Read in a view body so the tint updates as soon as the user picks a new accent.
+        .tint(Color.ember)
     }
 }
 

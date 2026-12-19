@@ -1,8 +1,14 @@
 import SwiftUI
 
 extension ShapeStyle where Self == Color {
-    static var ember: Color { Color(red: 1.0, green: 0.45, blue: 0.15) }
-    static var emberDeep: Color { Color(red: 0.85, green: 0.22, blue: 0.10) }
+    /// The app's accent color, chosen by the user in Profile › Appearance.
+    static var ember: Color { AppearanceStore.shared.accent.primary }
+    /// A darker shade of the accent, used for gradients.
+    static var emberDeep: Color { AppearanceStore.shared.accent.deep }
+    /// Text/icon color for content drawn on an accent background: white, or dark for bright accents.
+    static var onEmber: Color { AppearanceStore.shared.accent.foreground }
+    /// Color for rest periods; always clearly different from the accent.
+    static var rest: Color { AppearanceStore.shared.accent.restColor }
     static var card: Color { Color(white: 0.11) }
     static var cardRaised: Color { Color(white: 0.17) }
 }
@@ -27,6 +33,21 @@ struct CardBackground: ViewModifier {
 extension View {
     func card(padding: CGFloat = 16) -> some View {
         modifier(CardBackground(padding: padding))
+    }
+
+    /// Re-tints the view whenever the user picks a new accent. UIKit-backed controls such as
+    /// menu pickers cache their tint, so this also gives them a fresh identity to force a redraw.
+    func followsAccent() -> some View {
+        modifier(FollowsAccent())
+    }
+}
+
+private struct FollowsAccent: ViewModifier {
+    func body(content: Content) -> some View {
+        let accent = AppearanceStore.shared.accent
+        content
+            .tint(accent.primary)
+            .id(accent)
     }
 }
 
@@ -68,7 +89,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onEmber)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
             .background(LinearGradient.emberGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

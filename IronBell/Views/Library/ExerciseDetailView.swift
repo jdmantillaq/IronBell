@@ -65,7 +65,7 @@ struct ExerciseDetailView: View {
                         HStack(alignment: .top, spacing: 12) {
                             Text("\(index + 1)")
                                 .font(.subheadline.bold())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.onEmber)
                                 .frame(width: 26, height: 26)
                                 .background(Color.ember, in: Circle())
                             Text(step)

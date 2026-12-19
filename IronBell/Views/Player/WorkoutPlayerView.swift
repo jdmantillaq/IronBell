@@ -120,7 +120,7 @@ struct WorkoutPlayerView: View {
 
     private var clock: some View {
         let isRest = engine.currentStep?.kind == .rest
-        let tint: Color = isRest ? .mint : .ember
+        let tint: Color = isRest ? .rest : .ember
 
         return ZStack {
             Circle()
@@ -165,7 +165,7 @@ struct WorkoutPlayerView: View {
                 VStack(spacing: 8) {
                     Text(step.isSideSwitch ? "SWITCH SIDES" : "REST")
                         .font(.system(size: 34, weight: .black, design: .rounded))
-                        .foregroundStyle(.mint)
+                        .foregroundStyle(Color.rest)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
                     if let nextStep = engine.upcoming.first, let next = nextStep.item {
@@ -441,7 +441,7 @@ struct SideBadge: View {
         Label(side.title.uppercased(), systemImage: icon)
             .font(.caption.weight(.heavy))
             .tracking(0.5)
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onEmber)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Color.ember, in: Capsule())

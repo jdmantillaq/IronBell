@@ -73,7 +73,7 @@ struct TodayView: View {
             HStack {
                 Label("TODAY'S SESSION", systemImage: "bolt.heart.fill")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.onEmber.opacity(0.85))
                 Spacer()
                 Button {
                     withAnimation(.snappy) { shuffle() }
@@ -81,26 +81,26 @@ struct TodayView: View {
                     Image(systemName: "shuffle")
                         .font(.subheadline.weight(.bold))
                         .padding(8)
-                        .background(.white.opacity(0.2), in: Circle())
+                        .background(Color.onEmber.opacity(0.2), in: Circle())
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onEmber)
                 .accessibilityLabel("Generate a different session")
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(session.name)
                     .font(.title.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.onEmber)
                 Text(session.tagline)
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(Color.onEmber.opacity(0.8))
             }
 
             HStack(spacing: 8) {
-                Chip(text: "\(resolved.estimatedMinutes) min", icon: "clock", color: .white)
-                Chip(text: session.focus.title, icon: session.focus.icon, color: .white)
+                Chip(text: "\(resolved.estimatedMinutes) min", icon: "clock", color: .onEmber)
+                Chip(text: session.focus.title, icon: session.focus.icon, color: .onEmber)
                 if resolved.isAdapted {
-                    Chip(text: "Adapted", icon: "wand.and.stars", color: .white)
+                    Chip(text: "Adapted", icon: "wand.and.stars", color: .onEmber)
                 }
             }
 
@@ -109,17 +109,17 @@ struct TodayView: View {
                     HStack(alignment: .top, spacing: 10) {
                         Text(part.title.uppercased())
                             .font(.caption2.weight(.heavy))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(Color.onEmber.opacity(0.7))
                             .frame(width: 72, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(part.format.shortName)
                                 .font(.subheadline.weight(.semibold))
                             Text(part.items.map(\.exercise.name).joined(separator: " · "))
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(Color.onEmber.opacity(0.75))
                                 .lineLimit(2)
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onEmber)
                     }
                 }
             }
@@ -134,8 +134,8 @@ struct TodayView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
-                        .foregroundStyle(.white)
+                        .background(Color.onEmber.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
+                        .foregroundStyle(Color.onEmber)
                 }
                 Button {
                     activeWorkout = resolved
@@ -145,7 +145,7 @@ struct TodayView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                        .foregroundStyle(Color.emberDeep)
+                        .foregroundStyle(AppearanceStore.shared.accent.prefersDarkContent ? Color.onEmber : Color.emberDeep)
                 }
             }
         }
@@ -277,7 +277,7 @@ struct WeekProgressView: View {
                             if done {
                                 Image(systemName: "checkmark")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.onEmber)
                             }
                         }
                         .frame(width: 32, height: 32)

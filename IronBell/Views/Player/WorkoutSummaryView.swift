@@ -108,7 +108,7 @@ struct WorkoutSummaryView: View {
                                 .padding(.vertical, 14)
                                 .background(feeling == option ? Color.ember : Color.cardRaised,
                                             in: RoundedRectangle(cornerRadius: 14))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(feeling == option ? Color.onEmber : .white)
                             }
                             .buttonStyle(.plain)
                         }
