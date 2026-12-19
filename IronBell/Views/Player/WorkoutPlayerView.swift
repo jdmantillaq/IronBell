@@ -38,6 +38,9 @@ struct WorkoutPlayerView: View {
             engine.cues.hapticsEnabled = store.profile.haptics
             engine.cues.activate()
         }
+        .task {
+            engine.setBodyMassKg(await HealthHistory.latestBodyMassKg())
+        }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             engine.stop()
@@ -64,6 +67,13 @@ struct WorkoutPlayerView: View {
             topBar
             Spacer(minLength: 8)
             clock
+            Label("Est. active · \(Fmt.activeEnergy(engine.estimatedActiveKcal))", systemImage: "flame.fill")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.ember)
+                .accessibilityLabel("Estimated active energy")
+                .accessibilityValue(Fmt.activeEnergy(engine.estimatedActiveKcal))
+                .padding(.bottom, 4)
             Spacer(minLength: 8)
             currentCard
             upNext
@@ -143,8 +153,8 @@ struct WorkoutPlayerView: View {
             }
         }
         // Keep the clock readable; the exercise animation gives up space first on short screens.
-        .frame(minHeight: 170, maxHeight: 280)
-        .frame(maxWidth: 280)
+        .frame(minHeight: 170, maxHeight: 228)
+        .frame(maxWidth: 228)
         .padding(.vertical, 8)
     }
 
@@ -162,7 +172,8 @@ struct WorkoutPlayerView: View {
                         // Preview the next movement so the athlete can rehearse it while resting.
                         ExerciseAnimationView(exercise: next.exercise, isAnimating: engine.phase == .running)
                             .mirrored(for: nextStep.side)
-                            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 150)
+                            .id(nextStep.id)
+                            .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 196)
                         Text("Next: \(next.exercise.name)" + (nextStep.side.map { " · \($0.title)" } ?? ""))
                             .font(.headline)
                             .foregroundStyle(.secondary)
@@ -173,14 +184,14 @@ struct WorkoutPlayerView: View {
                 .card(padding: 20)
             } else if let item = step.item {
                 VStack(spacing: 12) {
-                    ExerciseAnimationView(exercise: item.exercise, isAnimating: engine.phase != .paused)
+                    ExerciseAnimationView(exercise: item.exercise, isAnimating: engine.phase == .running || engine.phase == .ready)
                         .mirrored(for: step.side)
-                        .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 180)
+                        .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 216)
                         .background(Color.cardRaised.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(alignment: .topLeading) {
                             if let side = step.side { SideBadge(side: side).padding(8) }
                         }
-                        .id("\(item.exercise.id)-\(String(describing: step.side))")
+                        .id(step.id)
                         .transition(.opacity)
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -193,6 +204,10 @@ struct WorkoutPlayerView: View {
                                     Text(step.targetLabel)
                                         .font(.title3.weight(.semibold))
                                         .foregroundStyle(Color.ember)
+                                } else if RoutineStage(rawValue: engine.part.title) != nil {
+                                    Text(item.exercise.cues.first ?? item.exercise.summary)
+                                        .font(.headline)
+                                        .foregroundStyle(Color.ember)
                                 } else {
                                     Text(item.exercise.measure == .seconds ? "Hold steady" : "Max quality reps")
                                         .font(.title3.weight(.semibold))
@@ -203,7 +218,7 @@ struct WorkoutPlayerView: View {
                                          icon: "scalemass.fill")
                                 }
                             }
-                            if let cue = item.exercise.cues.first {
+                            if RoutineStage(rawValue: engine.part.title) == nil, let cue = item.exercise.cues.first {
                                 Text(cue)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

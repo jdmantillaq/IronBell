@@ -56,9 +56,14 @@ enum HealthHistory {
 
         let start = snapshot.date
         let end = start.addingTimeInterval(max(snapshot.durationSeconds, 1))
-        // Estimated active calories, from the session's effort and the athlete's latest weight.
-        let kilocalories = CalorieEstimator.kilocalories(metMinutes: snapshot.metMinutes ?? 0,
-                                                         bodyMassKg: await latestBodyMassKg())
+        let kilocalories: Double
+        if let estimate = snapshot.estimatedActiveKcal {
+            kilocalories = estimate
+        } else if let effort = snapshot.metMinutes, effort > 0 {
+            kilocalories = CalorieEstimator.kilocalories(metMinutes: effort, bodyMassKg: await latestBodyMassKg())
+        } else {
+            kilocalories = 0
+        }
 
         let builder = HKWorkoutBuilder(healthStore: store, configuration: configuration, device: .local())
         do {

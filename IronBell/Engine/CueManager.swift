@@ -9,6 +9,19 @@ import UIKit
 final class CueManager {
     var voiceEnabled = true
     var hapticsEnabled = true
+    func countDown(_ seconds: Int) {
+        let words = ["One", "Two", "Three", "Four", "Five"]
+        guard (1...words.count).contains(seconds) else { return }
+        stopVoice()
+        say(words[seconds - 1])
+    }
+
+    func stopVoice() {
+        #if canImport(UIKit)
+        synthesizer.stopSpeaking(at: .immediate)
+        #endif
+    }
+
 
     #if canImport(UIKit)
     private let synthesizer = AVSpeechSynthesizer()

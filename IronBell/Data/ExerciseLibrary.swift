@@ -512,6 +512,27 @@ enum ExerciseLibrary {
 
     static let bodyweight: [Exercise] = [
         Exercise(
+            id: "easy_march", name: "Easy March", category: .cardio,
+            muscles: [.quads, .calves, .heart], measure: .seconds, icon: "figure.walk",
+            summary: "Warm up gradually with comfortable steps in place.",
+            steps: ["Stand tall with your knees soft.", "Alternate small steps, letting your arms swing naturally.", "Gradually pick up the pace while you can still talk easily."],
+            cues: ["Quiet steps", "Relax your shoulders"], mistakes: ["Starting at a sprint"]
+        ),
+        Exercise(
+            id: "recovery_walk", name: "Slow Walk in Place", category: .cardio,
+            muscles: [.calves, .heart], measure: .seconds, icon: "figure.walk",
+            summary: "Keep moving as you catch your breath.",
+            steps: ["Put your equipment down safely.", "Take small steps in place, slowing gradually.", "Let your arms hang loose and breathe comfortably."],
+            cues: ["Ease the pace", "Soft knees"], mistakes: ["Stopping abruptly"]
+        ),
+        Exercise(
+            id: "relaxed_breathing", name: "Relaxed Breathing", category: .mobility,
+            muscles: [.core], measure: .seconds, icon: "wind",
+            summary: "Settle into an easy breathing rhythm before stretching.",
+            steps: ["Stand with soft knees, arms resting at your sides.", "Let your ribs expand as you breathe in.", "Exhale slowly, releasing tension from your shoulders."],
+            cues: ["Relax your jaw", "Unhurried exhale"], mistakes: ["Holding your breath", "Forcing deep breaths"]
+        ),
+        Exercise(
             id: "burpee", name: "Burpee", category: .cardio,
             muscles: [.chest, .quads, .core, .heart], difficulty: 2, icon: "figure.mixed.cardio",
             summary: "Everyone's favourite conditioning tool. Floor to air, over and over.",

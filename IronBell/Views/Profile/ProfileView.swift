@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProfileView: View {
     @Environment(ProfileStore.self) private var store
+    @State private var showFeedback = false
     @State private var confirmRestart = false
 
     var body: some View {
@@ -68,12 +69,14 @@ struct ProfileView: View {
                 }
 
                 Section {
+                    Button("Send Feedback") { showFeedback = true }
                     Button("Redo setup") { confirmRestart = true }
                 } footer: {
                     Text("IronBell \(appVersion). Train smart: warm up, learn each movement with a light bell, and stop if anything hurts.")
                 }
             }
             .navigationTitle("Profile")
+            .sheet(isPresented: $showFeedback) { FeedbackView() }
             .confirmationDialog("Go through setup again?", isPresented: $confirmRestart, titleVisibility: .visible) {
                 Button("Redo setup") { store.profile.hasOnboarded = false }
                 Button("Cancel", role: .cancel) {}

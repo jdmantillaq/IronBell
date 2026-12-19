@@ -85,21 +85,24 @@ struct ResolvedWorkout: Identifiable, Hashable {
 /// equipment they own, scales volume to their level and feedback, and suggests kettlebell weights.
 enum WorkoutResolver {
     static func resolve(_ workout: Workout, profile: Profile) -> ResolvedWorkout {
-        let available = profile.available
-        let factor = profile.effectiveIntensity
-        var parts = workout.parts.map { part in
-            let items = part.items.map { resolve($0, available: available, factor: factor, profile: profile) }
-            return adaptIntervals(ResolvedPart(id: part.id, title: part.title, format: part.format,
-                                               items: items, scored: part.scored),
-                                  focus: workout.focus, factor: factor)
+        let training = workout.parts.filter { part in
+            workout.focus == .mobility || (RoutineStage(rawValue: part.title) == nil)
         }
-        // Finish every training session with a 5-minute stretch based on what was just worked.
-        // Mobility sessions are already stretching, so they don't get an extra one.
-        if workout.focus != .mobility,
-           let coolDown = CoolDownPlanner.coolDown(for: workout.id, after: parts) {
-            parts.append(coolDown)
+        var parts = training.map { resolve($0, focus: workout.focus, profile: profile) }
+        if workout.focus != .mobility, !parts.isEmpty {
+            let planner = RoutinePlanner(workout: workout, parts: parts, profile: profile)
+            parts.insert(planner.warmUp(), at: 0)
+            parts.append(planner.coolDown())
         }
         return ResolvedWorkout(workout: workout, parts: parts)
+    }
+
+    static func resolve(_ part: WorkoutPart, focus: TrainingFocus, profile: Profile) -> ResolvedPart {
+        let available = profile.available
+        let factor = profile.effectiveIntensity
+        let items = part.items.map { resolve($0, available: available, factor: factor, profile: profile) }
+        return adaptIntervals(ResolvedPart(id: part.id, title: part.title, format: part.format,
+                                           items: items, scored: part.scored), focus: focus, factor: factor)
     }
 
     static func resolve(_ item: WorkoutItem, available: Set<Requirement>, factor: Double, profile: Profile) -> ResolvedItem {
@@ -141,7 +144,7 @@ enum WorkoutResolver {
     static func adaptIntervals(_ part: ResolvedPart, focus: TrainingFocus, factor: Double) -> ResolvedPart {
         guard case .intervals(let work, let rest, let rounds) = part.format,
               focus != .mobility,
-              part.title != "Warm-up",
+              RoutineStage(rawValue: part.title) == nil,
               rest > 0, work <= 45, rest <= 30,
               !part.items.allSatisfy({ $0.exercise.category == .mobility })
         else { return part }

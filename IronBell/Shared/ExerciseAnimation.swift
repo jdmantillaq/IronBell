@@ -25,6 +25,7 @@ enum BellHold {
 /// faces (screen right in side view), 180° points straight down and 270° points backwards.
 struct Pose {
     var torso: Double = 0
+    var palmSupport: Double = 0
     var headTilt: Double = 0
     var nUpperArm: Double = 180
     var nForearm: Double = 180
@@ -54,6 +55,7 @@ struct Pose {
     static let interpolated: [WritableKeyPath<Pose, Double>] = [
         \.torso, \.headTilt,
         \.nUpperArm, \.nForearm, \.fUpperArm, \.fForearm,
+        \.palmSupport,
         \.nThigh, \.nShin, \.fThigh, \.fShin,
         \.lift, \.dx, \.footAnchor, \.bellFront
     ]
@@ -137,7 +139,7 @@ private enum Body {
     static let foot = 0.07
     static let shoulderHalfWidth = 0.10
     static let hipHalfWidth = 0.06
-    static let bellRadius = 0.055
+    static let bellRadius = 0.058
     static let barHeight = 1.3
 }
 
@@ -210,8 +212,14 @@ struct Skeleton {
             nToe = nAnkle + CGPoint(x: -0.045, y: 0)
             fToe = fAnkle + CGPoint(x: 0.045, y: 0)
         } else {
-            nToe = nAnkle + dir(p.nShin - 90) * Body.foot
-            fToe = fAnkle + dir(p.fShin - 90) * Body.foot
+            // A bent knee does not imply a lifted heel. Roll onto the toes only
+            // as the shin approaches horizontal (planks, lunges, running).
+            func foot(_ shin: Double) -> CGPoint {
+                let roll = min(1, max(0, (shin - 212) / 34))
+                return dir(90 + (shin - 180) * roll) * Body.foot
+            }
+            nToe = nAnkle + foot(p.nShin)
+            fToe = fAnkle + foot(p.fShin)
         }
     }
 
@@ -244,7 +252,18 @@ struct Motion {
     /// `.overhead` is a bird's-eye view of a body lying on the floor (use with `view: .front`):
     /// no floor line is drawn and the hips stay fixed, so movements parallel to the floor read clearly.
     enum Support { case ground, hang, overhead }
-    enum BellStyle { case auto, below, above }
+    enum BellStyle { case auto, below, above, swing, rack }
+    /// Resolve these contacts after interpolation, not just at the keyframes.
+    enum Contact {
+        case palms(x: Double)
+        case bridge
+        case prone
+        case kneeling, rearFootExtended
+        case bandPull
+        case seatedTwist
+        case figureFour
+        case sumoPull, doubleRack, windmill
+    }
     enum Curve {
         /// Eases in and out of every keyframe: good for strength moves with clear end positions.
         case ease
@@ -256,7 +275,6 @@ struct Motion {
         case box(x0: Double, x1: Double, height: Double)
         case benchUnderHands
         case bandAnchor(CGPoint)
-        case bandBetweenHands
     }
 
     struct Frame {
@@ -264,6 +282,23 @@ struct Motion {
         var bell: BellHold
         var bellFront: Double
         var ropePhase: Double
+    }
+
+    fileprivate var contact: Contact?
+    private(set) var holdTime: Double?
+    var stillTime: Double {
+        if let holdTime { return holdTime }
+        // The first intermediate swing key is the drive, not the float.
+        if bellStyle == .swing { return keys.prefix(2).reduce(0) { $0 + $1.duration } }
+        return keys[0].duration
+    }
+
+    /// Ease into the final position once, then stop the playback clock.
+    func holding() -> Motion {
+        var motion = self
+        motion.holdTime = keys.dropLast().reduce(0) { $0 + $1.duration }
+        motion.bounds = motion.computeBounds()
+        return motion
     }
 
     var view: ViewAngle = .side
@@ -283,7 +318,8 @@ struct Motion {
 
     init(view: ViewAngle = .side, anchor: Anchor = .feet, support: Support = .ground,
          bellStyle: BellStyle = .auto, curve: Curve = .ease, bell: BellHold = .none,
-         props: [Prop] = [], ropeTurns: Int = 0, ropeOffset: Double = 0, keys: [Pose]) {
+         contact: Contact? = nil, props: [Prop] = [], ropeTurns: Int = 0, ropeOffset: Double = 0, keys: [Pose]) {
+        self.contact = contact
         self.view = view
         self.anchor = anchor
         self.support = support
@@ -358,6 +394,7 @@ struct Motion {
 
     /// Interpolated pose at a time (seconds), looping.
     func pose(at time: Double) -> (pose: Pose, index: Int) {
+        if let holdTime, time >= holdTime { return (keys[keys.count - 1], keys.count - 1) }
         var t = time.truncatingRemainder(dividingBy: cycle)
         if t < 0 { t += cycle }
         let n = keys.count
@@ -371,18 +408,27 @@ struct Motion {
         let p2 = keys[(index + 1) % n]
 
         var result = p1
+        // IK can express adjacent orientations on opposite sides of 0°.
+        func adjacent(_ value: Double, to reference: Double, path: WritableKeyPath<Pose, Double>) -> Double {
+            path == \.lift || path == \.dx || path == \.footAnchor || path == \.bellFront
+                ? value : normalize(value, near: reference)
+        }
         switch curve {
         case .ease:
             let e = u * u * (3 - 2 * u)
             for path in Pose.interpolated {
-                result[keyPath: path] = p1[keyPath: path] + (p2[keyPath: path] - p1[keyPath: path]) * e
+                let start = p1[keyPath: path]
+                result[keyPath: path] = start + (adjacent(p2[keyPath: path], to: start, path: path) - start) * e
             }
         case .flow:
             let p0 = keys[(index - 1 + n) % n]
             let p3 = keys[(index + 2) % n]
             let u2 = u * u, u3 = u2 * u
             for path in Pose.interpolated {
-                let a = p0[keyPath: path], b = p1[keyPath: path], c = p2[keyPath: path], d = p3[keyPath: path]
+                let b = p1[keyPath: path]
+                let a = adjacent(p0[keyPath: path], to: b, path: path)
+                let c = adjacent(p2[keyPath: path], to: b, path: path)
+                let d = adjacent(p3[keyPath: path], to: c, path: path)
                 result[keyPath: path] = 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3)
             }
         }
@@ -391,7 +437,24 @@ struct Motion {
 
     func frame(at time: Double) -> Frame {
         let (p, index) = pose(at: time)
-        let skeleton = place(p)
+        var skeleton = place(p)
+        if p.palmSupport > 0 {
+            let target = CGPoint(x: -0.435, y: 0)
+            let correction = (target - skeleton.fHand) * p.palmSupport
+            skeleton.fElbow = skeleton.fElbow + correction * 0.5
+            skeleton.fHand = skeleton.fHand + correction
+        }
+        // A slight three-quarter projection keeps parallel legs and paired
+        // kettlebells distinct, without moving the planted feet vertically.
+        if view == .side {
+            skeleton.fKnee.x -= 0.052
+            skeleton.fAnkle.x -= 0.052
+            skeleton.fToe.x -= 0.052
+            if bell == .pair {
+                skeleton.fElbow.x -= 0.053
+                skeleton.fHand.x -= 0.105
+            }
+        }
         var phase = 0.0
         if ropeTurns > 0 {
             var fraction = time.truncatingRemainder(dividingBy: cycle) / cycle
@@ -405,6 +468,104 @@ struct Motion {
     /// Runs FK and moves the skeleton into world space (floor at y = 0).
     private func place(_ p: Pose) -> Skeleton {
         var s = Skeleton(p, front: view == .front)
+        if let contact {
+            switch contact {
+            case let .palms(x):
+                // Feet stay put while the elbows fold back, not out in front.
+                let target = s.nToe + CGPoint(x: x, y: 0)
+                let pose = p.reach(.both, target.x, target.y, elbow: CGVector(dx: -1, dy: 0))
+                s = Skeleton(Self.resolveIK(pose, front: false), front: false)
+                s.translate(by: .zero - s.nToe)
+            case .bridge:
+                // Rotate around the shoulders; solve both legs against fixed heels.
+                let offset = CGPoint(x: 0, y: 0.04) - s.neck
+                let heel = CGPoint(x: 0.59, y: 0) - offset
+                let pose = p.place(.both, heel.x, heel.y, knee: CGVector(dx: 0, dy: 1))
+                s = Skeleton(Self.resolveIK(pose, front: false), front: false)
+                s.translate(by: offset)
+            case .figureFour:
+                let crossing = max(0, min(1, (-25 - p.nShin) / 35))
+                let target = s.fHip.mix(s.fKnee, 0.83) + CGPoint(x: -0.052, y: 0.012)
+                s.nAnkle = s.nAnkle.mix(target, crossing)
+                s.nToe = s.nToe.mix(target + CGPoint(x: -0.079, y: 0.041), crossing)
+                s.fKnee.y += 0.035 * crossing
+                s.fAnkle.y -= 0.028 * crossing
+                s.fToe.y -= 0.028 * crossing
+            case .windmill:
+                let offset = CGPoint(x: p.dx, y: 0.48 + p.lift)
+                let pose = p.place(.near, -0.19 - offset.x, -offset.y, knee: CGVector(dx: -1, dy: 0))
+                    .place(.far, 0.19 - offset.x, -offset.y)
+                s = Skeleton(Self.resolveIK(pose, front: true), front: true)
+                s.translate(by: offset)
+                s.nToe.x = s.nAnkle.x + 0.04
+                s.nKnee = s.nHip.mix(s.nAnkle, 0.5)
+                s.fKnee = s.fHip.mix(s.fAnkle, 0.5) + CGPoint(x: -p.dx * 0.44, y: 0)
+            case .sumoPull, .doubleRack:
+                let sumo = bell == .both
+                let stance = sumo ? 0.27 : 0.21
+                let bend = max(0, min(1, (180 - p.nThigh) / (sumo ? 64 : 41)))
+                let height = (sumo ? 0.45 : 0.475) - bend * bend * (sumo ? 0.19 : 0.09)
+                let torso = Body.torso * cos(p.torso * .pi / 180)
+                s = Skeleton(p.torso(0), front: true)
+                let knee = (stance + Body.hipHalfWidth) / 2 + bend * (sumo ? 0.105 : 0.067)
+                let kneeY = min(0.245, height * 0.5 + bend * 0.092) - height
+                s.nKnee = CGPoint(x: -knee, y: kneeY)
+                s.fKnee = CGPoint(x: knee, y: kneeY)
+                s.nAnkle = CGPoint(x: -stance, y: -height)
+                s.fAnkle = CGPoint(x: stance, y: -height)
+                s.nToe = CGPoint(x: -stance - 0.045, y: -height)
+                s.fToe = CGPoint(x: stance + 0.045, y: -height)
+                s.neck.y = torso
+                s.head.y = torso + Body.neck + Body.headRadius
+                s.nShoulder.y = torso
+                s.fShoulder.y = torso
+                let extensionAmount = min(1, max(0, (143 - p.nUpperArm) / 85))
+                let flare = max(0, sin(p.nUpperArm * .pi / 180))
+                let turn = min(1, max(0, (100 - p.nForearm) / 80))
+                let elbow = 0.1 + flare * (sumo ? 0.08 : extensionAmount * 0.105)
+                let grip = sumo ? 0.032 : 0.069 - turn * 0.025 + extensionAmount * (0.056 + flare * 0.066)
+                let elbowY = torso + dir(p.nUpperArm).y * Body.upperArm
+                let handY = elbowY + dir(p.nForearm).y * Body.forearm
+                s.nElbow = CGPoint(x: -elbow, y: elbowY)
+                s.fElbow = CGPoint(x: elbow, y: elbowY)
+                s.nHand = CGPoint(x: -grip, y: handY)
+                s.fHand = CGPoint(x: grip, y: handY)
+                s.fForearmAngle = p.nForearm
+                s.translate(by: CGPoint(x: 0, y: height))
+            case .seatedTwist:
+                let turn = p.torso / 12
+                let depth = turn * turn
+                let shoulder = CGPoint(x: Body.shoulderHalfWidth * (1 - 0.63 * depth), y: -0.03 * turn)
+                s.nKnee.y *= 0.61
+                s.fKnee.y *= 0.61
+                s.neck.y -= 0.045
+                s.head.y -= 0.045
+                s.nShoulder = s.neck - shoulder
+                s.fShoulder = s.neck + shoulder
+                s.nHand = CGPoint(x: 0.25 * turn - 0.009, y: 0.19 - 0.178 * depth)
+                s.fHand = s.nHand + CGPoint(x: 0.018, y: 0)
+                s.nElbow = s.nShoulder.mix(s.nHand, 0.52) + CGPoint(x: -0.056 * (1 - depth), y: -0.05 * (1 - depth))
+                s.fElbow = s.fShoulder.mix(s.fHand, 0.52) + CGPoint(x: 0.056 * (1 - depth), y: -0.05 * (1 - depth))
+            case .bandPull:
+                // The straight arms begin pointing towards the camera.
+                let reach = abs(s.nHand.x - s.nShoulder.x)
+                s.nElbow = s.nShoulder - CGPoint(x: reach * 0.52, y: 0.018)
+                s.fElbow = s.fShoulder + CGPoint(x: reach * 0.52, y: -0.018)
+                s.nHand.y = s.neck.y - 0.038
+                s.fHand.y = s.nHand.y
+                s.translate(by: CGPoint(x: 0, y: -s.nToe.y))
+            case .rearFootExtended:
+                s.fToe = s.fAnkle - CGPoint(x: Body.foot, y: 0)
+                s.translate(by: .zero - s.nAnkle)
+            case .prone, .kneeling:
+                s.nToe = s.nAnkle - CGPoint(x: Body.foot, y: 0)
+                s.fToe = s.fAnkle - CGPoint(x: Body.foot, y: 0)
+                if case .kneeling = contact {
+                    s.translate(by: .zero - s.nKnee)
+                }
+            }
+            return s
+        }
         let ax: Double
         switch anchor {
         case .feet: ax = s.nAnkle.x + (s.fAnkle.x - s.nAnkle.x) * p.footAnchor
@@ -437,9 +598,15 @@ struct Motion {
     }
 
     private func bellCenter(hand: CGPoint, forearm: Double) -> (center: CGPoint, hand: CGPoint) {
-        let r = Body.bellRadius * 1.15
+        let r = Body.bellRadius * 1.54
         let down = hand + CGPoint(x: 0, y: -r)
         switch bellStyle {
+        case .rack:
+            let turn = min(1, max(0, (108 - forearm) / 86))
+            let hike = max(0, forearm - 174)
+            let side = bell == .pair && hand.x > 0 ? -1.0 : 1.0
+            return (hand + dir(180 + side * (turn * 58 + hike)) * r, hand)
+        case .swing: return (hand + dir(forearm) * r, hand)
         case .below: return (down, hand)
         case .above: return (hand + CGPoint(x: 0, y: r), hand)
         case .auto:
@@ -453,8 +620,8 @@ struct Motion {
             let along = hand + d * r
             let back = CGPoint(x: -c, y: sin(forearm * .pi / 180))
             let up = hand + back * (r * 0.85) - d * (r * 0.3)
-            let center = down * wDown + along * wAlong + up * wUp
-            return (center, hand)
+            let direction = down * wDown + along * wAlong + up * wUp - hand
+            return (hand + direction * (r / max(0.001, direction.length)), hand)
         }
     }
 
@@ -493,8 +660,6 @@ struct Motion {
                 add(CGPoint(x: hands.x - 0.32, y: hands.y))
             case let .bandAnchor(p):
                 add(p, pad: 0.03)
-            case .bandBetweenHands:
-                break
             }
         }
         let pad = 0.1
@@ -518,26 +683,50 @@ struct ExerciseAnimationView: View {
     /// Freeze the animation at a fraction (0...1) of its loop. Used by previews.
     var frozenAt: Double? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let motion = exercise.motion
-        Group {
-            if let frozenAt {
-                Canvas { ctx, size in
-                    ExerciseRenderer(motion: motion, tint: tint)
-                        .draw(in: &ctx, size: size, time: frozenAt * motion.cycle)
-                }
-            } else {
-                TimelineView(.animation(minimumInterval: nil, paused: !isAnimating)) { context in
-                    Canvas { ctx, size in
-                        ExerciseRenderer(motion: motion, tint: tint)
-                            .draw(in: &ctx, size: size, time: context.date.timeIntervalSinceReferenceDate)
-                    }
-                }
+        ExercisePlayback(motion: exercise.motion, tint: tint, isAnimating: isAnimating,
+                         frozenAt: frozenAt, reduceMotion: reduceMotion)
+            .id(exercise.id)
+            .accessibilityElement()
+            .accessibilityLabel("Demonstration of \(exercise.name)")
+            .accessibilityAddTraits(.isImage)
+    }
+}
+
+private struct ExercisePlayback: View {
+    let motion: Motion
+    let tint: Color
+    let isAnimating: Bool
+    let frozenAt: Double?
+    let reduceMotion: Bool
+
+    @State private var elapsed = 0.0
+    @State private var start: Date?
+
+    var body: some View {
+        let playing = isAnimating && !reduceMotion && frozenAt == nil
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: start == nil)) { context in
+            let time = elapsed + (start.map { max(0, context.date.timeIntervalSince($0)) } ?? 0)
+            let sample = frozenAt.map { $0 * motion.cycle } ?? (reduceMotion ? motion.stillTime : time)
+            Canvas { ctx, size in
+                ExerciseRenderer(motion: motion, tint: tint).draw(in: &ctx, size: size, time: sample)
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel("Animated demonstration of \(exercise.name)")
-        .accessibilityAddTraits(.isImage)
+        .onChange(of: playing, initial: true) { _, active in
+            let now = Date()
+            if let start { elapsed += max(0, now.timeIntervalSince(start)) }
+            start = active && elapsed < (motion.holdTime ?? .infinity) ? now : nil
+        }
+        .task(id: start) {
+            guard start != nil, let end = motion.holdTime else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, end - elapsed)))
+                elapsed = end
+                start = nil
+            } catch { return }
+        }
     }
 }
 
@@ -556,15 +745,15 @@ private struct ExerciseRenderer {
         let frame = motion.frame(at: time)
         let s = frame.skeleton
         let front = motion.view == .front
-        let lineWidth = 0.05 * scale
+        let lineWidth = 0.043 * scale
         let limbStyle = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
         let figure = Color.white
-        let farFigure = front ? Color.white : Color.white.opacity(0.42)
+        let farFigure = Color(white: front ? 0.86 : 0.62)
 
         // Floor (hanging moves are framed without it).
         let grounded = motion.support == .ground
         if grounded {
-            let floorY = pt(.zero).y
+            let floorY = pt(.zero).y + lineWidth / 2
             var floor = Path()
             floor.move(to: CGPoint(x: 0, y: floorY))
             floor.addLine(to: CGPoint(x: size.width, y: floorY))
@@ -585,10 +774,12 @@ private struct ExerciseRenderer {
         let lowest = s.points.map(\.y).min() ?? 0
         let shadowAlpha = max(0, 0.28 - lowest * 0.6)
         if grounded && shadowAlpha > 0 {
-            let c = pt(CGPoint(x: s.hip.x, y: 0))
-            let w = 0.42 * scale
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w * 0.06, width: w, height: w * 0.12)),
-                     with: .color(.black.opacity(shadowAlpha)))
+            for point in [s.nToe, s.fToe, s.hip, s.nHand, s.fHand] where point.y < 0.14 {
+                let c = pt(CGPoint(x: point.x, y: -0.021))
+                let w = 0.19 * scale
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - w / 2, y: c.y - w * 0.06, width: w, height: w * 0.12)),
+                         with: .color(.black.opacity(shadowAlpha * (1 - max(0, point.y) / 0.14))))
+            }
         }
 
         drawProps(&ctx, frame: frame, scale: scale, pt: pt)
@@ -629,6 +820,10 @@ private struct ExerciseRenderer {
 
         if !bellsBehind && !farBellOnly { drawBells(&ctx, bells: bells, scale: scale, pt: pt, dim: false) }
 
+        if case .bandPull = motion.contact {
+            ctx.stroke(polyline([s.nHand, s.fHand]), with: .color(tint),
+                       style: StrokeStyle(lineWidth: 0.022 * scale, lineCap: .round))
+        }
         if motion.ropeTurns > 0 { drawRope(&ctx, frame: frame, scale: scale, pt: pt) }
     }
 
@@ -641,8 +836,8 @@ private struct ExerciseRenderer {
             let h = pt(bell.hand)
             let v = CGPoint(x: h.x - c.x, y: h.y - c.y)
             let len = max(v.length, 0.001)
-            let handle = CGPoint(x: c.x + v.x / len * r * 0.9, y: c.y + v.y / len * r * 0.9)
-            let hr = r * 0.58
+            let handle = CGPoint(x: c.x + v.x / len * r, y: c.y + v.y / len * r)
+            let hr = r * 0.62
             ctx.stroke(Path(ellipseIn: CGRect(x: handle.x - hr, y: handle.y - hr, width: hr * 2, height: hr * 2)),
                        with: .color(color), lineWidth: r * 0.32)
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
@@ -686,16 +881,7 @@ private struct ExerciseRenderer {
                 band.addLine(to: pt(s.hands))
                 ctx.stroke(band, with: .color(tint.opacity(0.85)),
                            style: StrokeStyle(lineWidth: 0.018 * scale, lineCap: .round))
-            case .bandBetweenHands:
-                break
             }
-        }
-        if motion.props.contains(where: { if case .bandBetweenHands = $0 { return true }; return false }) {
-            var band = Path()
-            band.move(to: pt(s.nHand))
-            band.addLine(to: pt(s.fHand))
-            ctx.stroke(band, with: .color(tint.opacity(0.9)),
-                       style: StrokeStyle(lineWidth: 0.02 * scale, lineCap: .round))
         }
     }
 

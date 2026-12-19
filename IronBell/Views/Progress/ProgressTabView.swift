@@ -233,6 +233,9 @@ struct LogDetailView: View {
 
             Section("Stats") {
                 LabeledContent("Duration", value: Fmt.clock(log.durationSeconds))
+                if let kcal = log.estimatedActiveKcal {
+                    LabeledContent("Estimated active energy", value: Fmt.activeEnergy(kcal))
+                }
                 LabeledContent("Reps", value: "\(log.totalReps)")
                 LabeledContent("Volume", value: Fmt.volume(log.volumeKg, unit: store.profile.unit))
                 LabeledContent("Felt", value: log.feeling.title)

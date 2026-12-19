@@ -57,6 +57,22 @@ struct WorkoutSummaryView: View {
                     StatTile(value: Fmt.volume(result.volumeKg, unit: unit), label: "Volume", icon: "scalemass.fill")
                 }
 
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("Estimated active energy", systemImage: "flame.fill")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text(Fmt.activeEnergy(result.estimatedActiveKcal))
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(Color.ember)
+                    }
+                    if engine.usesDefaultBodyMass {
+                        Text("Based on a default weight of \(unit.format(CalorieEstimator.defaultBodyMassKg)).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .card()
                 if result.parts.count > 1 {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Breakdown")

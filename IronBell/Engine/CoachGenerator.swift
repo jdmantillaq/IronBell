@@ -31,8 +31,6 @@ enum CoachGenerator {
     static let upperMetcon = ["push_up", "push_press", "renegade_row", "pull_up", "toes_to_bar", "clean_press", "bench_dip"]
     static let cardio = ["burpee", "jumping_jack", "single_under", "double_under", "mountain_climber", "run_200"]
     static let core = ["hollow_hold", "russian_twist", "plank", "sit_up", "v_up", "around_world", "windmill", "side_plank", "superman"]
-    static let warmUp = ["jumping_jack", "halo", "worlds_greatest_stretch", "goblet_hold", "glute_bridge", "inchworm", "band_pull_apart", "air_squat",
-                         "reverse_snow_angel", "superman"]
 
     static let baseReps: [String: Int] = [
         "two_hand_swing": 15, "one_arm_swing": 8, "alt_swing": 16, "snatch": 5, "kb_clean": 5, "high_pull": 12,
@@ -69,20 +67,12 @@ enum CoachGenerator {
         var parts: [WorkoutPart] = []
         var used = Set<String>()
 
-        // 2. Warm-up: 30s on / 10s off through five or six moves.
-        let warmMoves = pick(warmUp, minutes >= 30 ? 6 : 5)
-        parts.append(WorkoutPart(
-            title: "Warm-up",
-            format: .intervals(work: 30, rest: 10, rounds: 1),
-            items: warmMoves.map { .secs($0, 30) },
-            scored: false
-        ))
-        var remaining = minutes - 4
+        var remaining = minutes - 2 * RoutinePlanner.minutesPerEnd(sessionMinutes: minutes)
 
-        // 3. Strength block.
+        // 2. Strength block.
         let wantsStrength = focus != .engine &&
             (profile.goal == .strength || profile.goal == .athletic || minutes >= 30)
-        if wantsStrength {
+        if wantsStrength && remaining >= 14 {
             let pool: [String]
             switch focus {
             case .lower: pool = strengthLower
@@ -90,23 +80,25 @@ enum CoachGenerator {
             default: pool = strengthFull + [strengthLower[0], strengthUpper[0]]
             }
             let reps = profile.goal == .strength ? 5 : 8
-            let sets = profile.level == .beginner ? 3 : (profile.goal == .strength ? 5 : 4)
+            let sets = minutes <= 20 || profile.level == .beginner ? 3 : (profile.goal == .strength ? 5 : 4)
             var items: [WorkoutItem] = []
             for id in pick(pool, profile.level == .advanced || profile.goal == .strength ? 2 : 1) {
                 used.insert(id)
                 let n = id == "tgu" ? 1 : (id == "double_press" || id == "clean_press" ? max(3, reps - 2) : reps)
                 items.append(.reps(id, n, .heavy))
             }
-            parts.append(WorkoutPart(
+            let strength = WorkoutPart(
                 title: "Strength",
                 format: .sets(sets: sets, rest: profile.goal == .strength ? 120 : 90),
                 items: items,
                 scored: false
-            ))
-            remaining -= profile.goal == .strength ? 14 : 10
+            )
+            parts.append(strength)
+            let resolved = WorkoutResolver.resolve(strength, focus: focus, profile: profile)
+            remaining -= Int((resolved.estimatedSeconds / 60).rounded())
         }
 
-        // 4. The WOD.
+        // 3. The WOD.
         let finisherMinutes = minutes >= 40 ? 5 : 0
         let wodMinutes = max(6, min(24, remaining - finisherMinutes))
         var wodIDs: [String] = []
@@ -130,7 +122,7 @@ enum CoachGenerator {
         let wod = makeWOD(ids: wodIDs, minutes: wodMinutes, goal: profile.goal, rng: &rng)
         parts.append(wod)
 
-        // 5. Optional core finisher on longer sessions.
+        // 4. Optional core finisher on longer sessions.
         if finisherMinutes > 0 {
             let coreMoves = pick(core, 2)
             parts.append(WorkoutPart(
@@ -220,7 +212,8 @@ enum CoachGenerator {
         case .intervals:
             let work = goal == .fatBurn ? 30 : 40
             let rest = goal == .fatBurn ? 15 : 20
-            let rounds = max(2, minutes * 60 / (max(1, base.count) * (work + rest)))
+            let holds = base.reduce(0) { $0 + (ExerciseLibrary.exercise($1.exerciseID)?.perSide == true ? 2 : 1) }
+            let rounds = max(1, minutes * 60 / (max(1, holds) * (work + rest)))
             let items = base.map { WorkoutItem(exerciseID: $0.exerciseID, target: .seconds(work), load: $0.load) }
             return WorkoutPart(title: "WOD", format: .intervals(work: work, rest: rest, rounds: rounds), items: items)
         default:

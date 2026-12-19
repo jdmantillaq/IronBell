@@ -1,64 +1,102 @@
 import Foundation
 
-/// Builds a 5-minute stretching cool-down tailored to the muscles a workout just trained.
-enum CoolDownPlanner {
-    static let title = "Cool-down"
-    /// Target length of the cool-down in seconds.
-    static let targetSeconds = 300
-    /// Seconds to change position (or switch sides) between holds.
-    static let transition = 5
-    /// One-sided stretches need two holds (left and right). Aim for about 9 holds in total.
-    static let holdBudget = 9
+enum RoutineStage: String {
+    case warmUp = "Warm-up"
+    case coolDown = "Cool-down"
+}
 
-    /// Returns a cool-down part for the given workout parts, or nil if there's nothing to base it on.
-    static func coolDown(for workoutID: String, after parts: [ResolvedPart]) -> ResolvedPart? {
-        let worked = parts.filter { $0.title != "Warm-up" }.flatMap(\.items)
-        guard !worked.isEmpty else { return nil }
+struct RoutinePlanner {
+    let workout: Workout
+    let parts: [ResolvedPart]
+    let profile: Profile
 
-        // How much each muscle was used. Earlier muscles in an exercise's list are its prime movers.
+    static func minutesPerEnd(sessionMinutes: Int) -> Int {
+        min(5, max(2, sessionMinutes / 6))
+    }
+
+    private var minutes: Int {
+        if workout.isCoachSession { return Self.minutesPerEnd(sessionMinutes: profile.sessionMinutes) }
+        let seconds = parts.reduce(0) { $0 + $1.estimatedSeconds }
+        return seconds < 360 ? 2 : seconds < 720 ? 3 : seconds < 900 ? 4 : 5
+    }
+
+    private var exercises: [Exercise] { parts.flatMap { $0.items.map(\.exercise) } }
+
+    func warmUp() -> ResolvedPart {
+        let main = exercises
+        let categories = Set(main.map(\.category))
+        let hinge = !categories.isDisjoint(with: [.ballistic, .hinge])
+        let squat = categories.contains(.squat)
+        let shoulder = !categories.isDisjoint(with: [.press, .pull, .carry]) || main.contains { $0.muscles.contains(.shoulders) }
+        let hasBell = main.contains(where: \.usesKettlebell) && !profile.kettlebells.isEmpty
+        var used = Set(main.map(\.id))
+        var moves: [Exercise] = []
+        func add(_ options: [String]) {
+            for id in options where !used.contains(id) {
+                guard let move = ExerciseLibrary.exercise(id), profile.canDo(move),
+                      !move.usesKettlebell || hasBell else { continue }
+                used.insert(id)
+                moves.append(move)
+                return
+            }
+        }
+
+        add(["easy_march"])
+        if minutes >= 4 { add(["jumping_jack", "high_knees"]) }
+        if minutes >= 3 && (hinge || squat) { add(["worlds_greatest_stretch"]) }
+        if minutes >= 4 || moves.count == 1 { add(["inchworm"]) }
+        if minutes == 5 && !hinge && !squat { add(["glute_bridge", "superman"]) }
+        if shoulder || (!hinge && !squat) { add(["reverse_snow_angel", "superman", "plank"]) }
+        if hinge || squat { add(["glute_bridge", "plank", "superman"]) }
+        if squat { add(["air_squat", "lunge", "goblet_hold"]) }
+        if shoulder { add(["halo", "band_pull_apart", "inchworm", "plank", "superman"]) }
+        if hinge { add(["kb_deadlift", "glute_bridge", "air_squat", "lunge"]) }
+        if !hinge && !squat && !shoulder { add(["plank", "lunge", "air_squat"]) }
+        return routine(.warmUp, moves: moves)
+    }
+
+    func coolDown() -> ResolvedPart {
+        let main = exercises
         var load: [Muscle: Double] = [:]
-        for item in worked {
-            for (index, muscle) in item.exercise.muscles.enumerated() where muscle != .heart {
+        for exercise in main {
+            for (index, muscle) in exercise.muscles.enumerated() where muscle != .heart {
                 load[muscle, default: 0] += max(0.4, 1.0 - Double(index) * 0.2)
             }
         }
 
-        // Greedily pick the stretch that relieves the most remaining load; once a muscle is
-        // covered its weight drops so the routine spreads across the body.
-        var remaining = load
-        var pool = ExerciseLibrary.stretches
-        var picked: [Exercise] = []
-        var holds = 0
-        while holds < holdBudget, !pool.isEmpty {
-            let scores = pool.map { stretch in
-                stretch.muscles.reduce(0) { $0 + (remaining[$1] ?? 0) } / Double(stretch.muscles.count).squareRoot()
-            }
-            guard let best = scores.indices.max(by: { scores[$0] < scores[$1] }) else { break }
-            let stretch = pool.remove(at: best)
-            picked.append(stretch)
-            holds += stretch.perSide ? 2 : 1
-            for muscle in stretch.muscles { remaining[muscle] = (remaining[muscle] ?? 0) * 0.35 }
+        var remaining = minutes * 2 - 1
+        var selected = Set<String>()
+        let stretches = ExerciseLibrary.stretches.filter { $0.isBodyweight && !main.contains($0) }
+        func score(_ stretch: Exercise) -> Double {
+            let coverage = stretch.muscles.reduce(0) { $0 + load[$1, default: 0] }
+            let primary = stretch.muscles.first.map { load[$0, default: 0] } ?? 0
+            return coverage / Double(stretch.muscles.count).squareRoot() + primary * 0.5
         }
-
-        // Perform them in library order: standing → kneeling → floor, so the athlete only goes down once.
-        let order = Dictionary(uniqueKeysWithValues: ExerciseLibrary.stretches.enumerated().map { ($1.id, $0) })
-        picked.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
-
-        // Size each hold so all holds (each side counted) plus transitions fill about 5 minutes,
-        // e.g. 9 holds × (30 s + 5 s) − 5 s = 5 min 10 s.
-        let perHold = Double(targetSeconds + transition) / Double(max(holds, 1)) - Double(transition)
-        let work = min(45, max(25, Int((perHold / 5).rounded()) * 5))
-        let format = WorkoutFormat.intervals(work: work, rest: transition, rounds: 1)
-
-        let items = picked.map { stretch in
-            ResolvedItem(id: stableUUID("\(workoutID)-cooldown-\(stretch.id)"), exercise: stretch,
-                         target: .seconds(work), weightKg: nil, original: nil)
+        while remaining > 0 {
+            let candidates = stretches.filter { !selected.contains($0.id) && (!$0.perSide || remaining >= 2) }
+            guard let best = candidates.max(by: { score($0) < score($1) }), score(best) > 0 else { break }
+            selected.insert(best.id)
+            remaining -= best.perSide ? 2 : 1
+            for muscle in best.muscles { load[muscle, default: 0] *= 0.2 }
         }
-        return ResolvedPart(id: stableUUID("\(workoutID)-cooldown"), title: title, format: format,
-                            items: items, scored: false)
+        let recovery = ["recovery_walk", "relaxed_breathing"].compactMap(ExerciseLibrary.exercise)
+        return routine(.coolDown, moves: recovery + stretches.filter { selected.contains($0.id) })
     }
 
-    /// Deterministic UUID so the cool-down keeps the same identity each time a workout is resolved.
+    private func routine(_ stage: RoutineStage, moves: [Exercise]) -> ResolvedPart {
+        let transition = stage == .warmUp ? 8 : 5
+        let holds = moves.reduce(0) { $0 + ($1.perSide ? 2 : 1) }
+        let work = min(45, (minutes * 60 + transition + holds / 2) / max(1, holds) - transition)
+        let key = workout.id + (stage == .warmUp ? "-warmup" : "-cooldown")
+        let items = moves.map { move in
+            ResolvedItem(id: Self.stableUUID("\(key)-\(move.id)"), exercise: move, target: .seconds(work),
+                         weightKg: move.usesKettlebell ? profile.suggestedWeight(for: .light, pair: false) : nil,
+                         original: nil)
+        }
+        return ResolvedPart(id: Self.stableUUID(key), title: stage.rawValue,
+                            format: .intervals(work: work, rest: transition, rounds: 1), items: items, scored: false)
+    }
+
     private static func stableUUID(_ key: String) -> UUID {
         var hash1: UInt64 = 0xcbf29ce484222325
         var hash2: UInt64 = 0x84222325cbf29ce4

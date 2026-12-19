@@ -54,9 +54,10 @@ final class WorkoutLog {
     /// Weight-independent effort (MET × minutes), used to estimate calories burned.
     var metMinutes: Double = 0
 
-    /// Estimated active calories for a given body weight.
+    private(set) var estimatedActiveKcal: Double?
+
     func kilocalories(bodyMassKg: Double?) -> Double {
-        CalorieEstimator.kilocalories(metMinutes: metMinutes, bodyMassKg: bodyMassKg)
+        estimatedActiveKcal ?? CalorieEstimator.kilocalories(metMinutes: metMinutes, bodyMassKg: bodyMassKg)
     }
 
     init(result: WorkoutResult, feeling: Feeling) {
@@ -77,6 +78,7 @@ final class WorkoutLog {
         exerciseIDs = result.workout.exerciseIDs
         partLines = result.parts.map { "\($0.title) · \($0.formatName): \($0.scoreText)" }
         metMinutes = result.metMinutes
+        estimatedActiveKcal = result.estimatedActiveKcal
     }
 
     var feeling: Feeling { Feeling(rawValue: feelingRaw) ?? .right }
@@ -99,6 +101,7 @@ final class WorkoutLog {
         exerciseIDs = s.exerciseIDs
         partLines = s.partLines
         metMinutes = s.metMinutes ?? 0
+        estimatedActiveKcal = s.estimatedActiveKcal
     }
 
     var snapshot: WorkoutLogSnapshot {
@@ -106,7 +109,7 @@ final class WorkoutLog {
                            isCoachSession: isCoachSession, durationSeconds: durationSeconds, scoreText: scoreText,
                            scoreValue: scoreValue, scoreIsTime: scoreIsTime, totalReps: totalReps, volumeKg: volumeKg,
                            feelingRaw: feelingRaw, exerciseIDs: exerciseIDs, partLines: partLines,
-                           metMinutes: metMinutes)
+                           metMinutes: metMinutes, estimatedActiveKcal: estimatedActiveKcal)
     }
 }
 
@@ -130,6 +133,7 @@ struct WorkoutLogSnapshot: Codable, Sendable {
     var partLines: [String]
     /// Optional so workouts saved to Health before calorie tracking still decode.
     var metMinutes: Double?
+    let estimatedActiveKcal: Double?
 }
 
 enum PersonalBest {

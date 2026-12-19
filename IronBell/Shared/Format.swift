@@ -1,6 +1,10 @@
 import Foundation
 
 enum Fmt {
+    static func activeEnergy(_ kcal: Double) -> String {
+        "\(kcal.formatted(.number.precision(.fractionLength(1)))) kcal"
+    }
+
     /// mm:ss (or h:mm:ss) for a duration in seconds.
     static func clock(_ t: TimeInterval) -> String {
         let total = max(0, Int(t.rounded(.down)))

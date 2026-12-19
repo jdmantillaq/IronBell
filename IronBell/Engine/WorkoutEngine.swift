@@ -14,12 +14,19 @@ struct PartResult: Identifiable {
     let volumeKg: Double
     let scored: Bool
     let completed: Bool
+    let metMinutes: Double
 }
 
 struct WorkoutResult {
     let workout: ResolvedWorkout
     let parts: [PartResult]
     let startedAt: Date
+    let bodyMassKg: Double?
+
+    var metMinutes: Double { parts.reduce(0) { $0 + $1.metMinutes } }
+    var estimatedActiveKcal: Double {
+        CalorieEstimator.kilocalories(metMinutes: metMinutes, bodyMassKg: bodyMassKg)
+    }
 
     var duration: TimeInterval { parts.reduce(0) { $0 + $1.duration } }
     var reps: Int { parts.reduce(0) { $0 + $1.reps } }
@@ -114,6 +121,9 @@ final class WorkoutEngine {
     private(set) var countdownValue = 0
     private(set) var amrapRounds = 0
     private(set) var results: [PartResult] = []
+
+    private var bodyMassKg: Double?
+    private var completedStepMetMinutes = 0.0
 
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var runStart: Date?
@@ -232,7 +242,24 @@ final class WorkoutEngine {
     }
 
     var result: WorkoutResult {
-        WorkoutResult(workout: workout, parts: results, startedAt: startedAt)
+        WorkoutResult(workout: workout, parts: results, startedAt: startedAt, bodyMassKg: bodyMassKg)
+    }
+
+    var usesDefaultBodyMass: Bool { bodyMassKg == nil }
+
+    private var partMetMinutes: Double {
+        guard let step = currentStep else { return completedStepMetMinutes }
+        return completedStepMetMinutes + CalorieEstimator.activeMetMinutes(for: step, elapsed: stepElapsed, format: part.format)
+    }
+
+    var estimatedActiveKcal: Double {
+        let inProgress = phase == .running || phase == .paused ? partMetMinutes : 0
+        return CalorieEstimator.kilocalories(metMinutes: result.metMinutes + inProgress, bodyMassKg: bodyMassKg)
+    }
+
+    func setBodyMassKg(_ value: Double?) {
+        guard phase == .ready, partIndex == 0 else { return }
+        bodyMassKg = value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
     // MARK: - Controls
@@ -243,9 +270,13 @@ final class WorkoutEngine {
         countdownEnd = Date().addingTimeInterval(lead)
         countdownValue = Int(lead)
         phase = .countdown
-        var intro = "\(part.title). \(part.format.shortName)."
-        if let first = currentStep?.item { intro += " First up, \(first.exercise.name)." }
-        cues.say(intro)
+        if countdownValue == 5 {
+            cues.countDown(countdownValue)
+        } else {
+            var intro = "\(part.title). \(part.format.shortName)."
+            if let first = currentStep?.item { intro += " First up, \(first.exercise.name)." }
+            cues.say(intro)
+        }
         startTicker()
     }
 
@@ -253,10 +284,12 @@ final class WorkoutEngine {
         switch phase {
         case .countdown:
             stopTicker()
+            cues.stopVoice()
             phase = .ready
         case .running:
-            if let runStart { accumulated += Date().timeIntervalSince(runStart) }
-            partElapsed = accumulated
+            updateElapsed()
+            guard phase == .running else { return }
+            accumulated = partElapsed
             runStart = nil
             stopTicker()
             phase = .paused
@@ -275,7 +308,10 @@ final class WorkoutEngine {
     /// The athlete finished the current movement (or skips a timed step).
     func completeStep() {
         guard canAdvanceManually else { return }
+        let requestedStep = currentStep?.id
+        let requestedRound = amrapRounds
         updateElapsed()
+        guard canAdvanceManually, requestedStep == currentStep?.id, requestedRound == amrapRounds else { return }
         cues.tap()
         advance(at: partElapsed)
     }
@@ -292,15 +328,13 @@ final class WorkoutEngine {
     func skipPart() {
         guard phase == .running || phase == .paused else { return }
         updateElapsed()
+        guard phase == .running || phase == .paused else { return }
         finishPart(completed: false)
     }
 
     /// Ends the whole workout, keeping results for any work done.
     func endWorkout() {
-        if phase == .running || phase == .paused {
-            updateElapsed()
-            finishPart(completed: false)
-        }
+        skipPart()
         stopTicker()
         phase = .finished
     }
@@ -329,7 +363,8 @@ final class WorkoutEngine {
 
     private func updateElapsed() {
         if let runStart {
-            partElapsed = accumulated + Date().timeIntervalSince(runStart)
+            partElapsed = max(partElapsed, accumulated + Date().timeIntervalSince(runStart))
+            processTime()
         }
     }
 
@@ -340,12 +375,12 @@ final class WorkoutEngine {
             let remaining = Int(ceil(end.timeIntervalSinceNow))
             if remaining != countdownValue {
                 countdownValue = remaining
+                cues.countDown(remaining)
                 if remaining >= 1 && remaining <= 3 { cues.tick() }
             }
             if remaining <= 0 { beginRunning() }
         case .running:
             updateElapsed()
-            processTime()
         default:
             break
         }
@@ -359,25 +394,21 @@ final class WorkoutEngine {
         lastBeep = -1
         phase = .running
         cues.go()
-        announce(currentStep)
+        cues.stopVoice()
+        let instruction = currentStep.map(spoken) ?? ""
+        cues.say(instruction.isEmpty ? "Go!" : "Go! \(instruction)")
     }
 
     private func processTime() {
-        var guardCount = 0
-        while phase == .running && guardCount < 1000 {
-            guardCount += 1
-            if let limit = part.format.timeLimit, partElapsed >= limit {
-                partElapsed = limit
-                finishPart(completed: part.format.isAMRAP)
-                return
-            }
-            guard let step = currentStep, let duration = step.duration else { break }
+        if let limit = part.format.timeLimit { partElapsed = min(partElapsed, limit) }
+        while phase == .running, let duration = currentStep?.duration, duration > 0 {
             let end = stepStart + duration
-            if partElapsed >= end {
-                advance(at: end)
-            } else {
-                break
-            }
+            guard end <= partElapsed else { break }
+            advance(at: end)
+        }
+        if phase == .running, let limit = part.format.timeLimit, partElapsed >= limit {
+            finishPart(completed: part.format.isAMRAP)
+            return
         }
 
         guard phase == .running, let remaining = stepRemaining ?? partRemaining else { return }
@@ -390,6 +421,8 @@ final class WorkoutEngine {
 
     private func advance(at time: TimeInterval) {
         guard let step = currentStep else { return }
+        completedStepMetMinutes += CalorieEstimator.activeMetMinutes(for: step, elapsed: time - stepStart, format: part.format)
+        stepStart = time
         if step.kind == .work { record(step) }
         lastBeep = -1
 
@@ -398,15 +431,14 @@ final class WorkoutEngine {
                 amrapRounds += 1
                 roundPartialReps = 0
                 stepIndex = 0
-                stepStart = time
                 cues.say("Round \(amrapRounds + 1).")
             } else {
+                partElapsed = time
                 finishPart(completed: true)
                 return
             }
         } else {
             stepIndex += 1
-            stepStart = time
         }
         announce(currentStep)
     }
@@ -453,6 +485,7 @@ final class WorkoutEngine {
     // MARK: - Parts
 
     private func preparePart() {
+        completedStepMetMinutes = 0
         steps = Self.buildSteps(for: part)
         stepIndex = 0
         partElapsed = 0
@@ -519,7 +552,8 @@ final class WorkoutEngine {
             reps: partReps,
             volumeKg: partVolume,
             scored: part.scored,
-            completed: completed
+            completed: completed,
+            metMinutes: partMetMinutes
         )
     }
 
