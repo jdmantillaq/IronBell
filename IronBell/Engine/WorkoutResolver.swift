@@ -96,7 +96,9 @@ enum WorkoutResolver {
         var parts = training.map { resolve($0, focus: workout.focus, profile: profile) }
         if workout.focus != .mobility, !parts.isEmpty {
             let planner = RoutinePlanner(workout: workout, parts: parts, profile: profile)
+            let balance = planner.balance()
             parts.insert(planner.warmUp(), at: 0)
+            if !balance.items.isEmpty { parts.insert(balance, at: 1) }
             parts.append(planner.coolDown())
         }
         return ResolvedWorkout(workout: workout, parts: parts)

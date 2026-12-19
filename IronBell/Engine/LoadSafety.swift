@@ -22,7 +22,7 @@ enum LoadSafety {
 
     static func group(for exercise: Exercise) -> Group {
         switch exercise.id {
-        case "tgu", "windmill", "renegade_row", "halo", "around_world": return .stability
+        case "tgu", "windmill", "renegade_row", "halo", "around_world", "suitcase_balance": return .stability
         case "snatch", "thruster": return .overhead
         case "floor_press": return .standard
         default: break

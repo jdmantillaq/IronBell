@@ -2,6 +2,8 @@ import Foundation
 
 enum RoutineStage: String {
     case warmUp = "Warm-up"
+    /// Single-leg control work for the knees and ankles, done while the athlete is still fresh.
+    case balance = "Balance"
     case coolDown = "Cool-down"
 }
 
@@ -55,6 +57,57 @@ struct RoutinePlanner {
         if hinge { add(["kb_deadlift", "glute_bridge", "air_squat", "lunge"]) }
         if !hinge && !squat && !shoulder { add(["plank", "lunge", "air_squat"]) }
         return routine(.warmUp, moves: moves)
+    }
+
+    /// Seconds per side for each balance move, and the switch time between holds.
+    static let balanceWork = 30
+    static let balanceSwitch = 10
+
+    /// Number of balance moves for a session: 2 for short sessions, up to 4 for long ones.
+    /// Scales with the warm-up length (`minutesPerEnd`), which follows the session length.
+    private static func balanceMoves(warmUpMinutes: Int) -> Int {
+        warmUpMinutes <= 2 ? 2 : warmUpMinutes <= 4 ? 3 : 4
+    }
+
+    /// Whole minutes the balance block takes in a coach session (every move is done on both legs).
+    static func balanceMinutes(sessionMinutes: Int) -> Int {
+        let holds = balanceMoves(warmUpMinutes: minutesPerEnd(sessionMinutes: sessionMinutes)) * 2
+        return Int((Double(holds * (balanceWork + balanceSwitch)) / 60).rounded(.up))
+    }
+
+    /// Single-leg holds, calf raises and landings that build stable knees and ankles.
+    ///
+    /// Bodyweight by default. Intermediate and advanced athletes hold a light bell for the
+    /// static balance when they own one that `LoadSafety` allows; only they get the hop-and-stick.
+    func balance() -> ResolvedPart {
+        let count = Self.balanceMoves(warmUpMinutes: minutes)
+        let beginner = profile.level == .beginner
+        let main = Set(exercises.map(\.id))
+        var moves: [Exercise] = []
+        func add(_ options: [String]) {
+            for id in options where !main.contains(id) && !moves.contains(where: { $0.id == id }) {
+                guard let move = ExerciseLibrary.exercise(id), profile.canDo(move),
+                      !move.usesKettlebell || profile.safeWeight(for: move, load: .light) != nil
+                else { continue }
+                moves.append(move)
+                return
+            }
+        }
+
+        add(beginner ? ["single_leg_stand"] : ["suitcase_balance", "single_leg_stand"])
+        add(["sl_calf_raise"])
+        if count >= 3 { add(["sl_reach", "single_leg_stand"]) }
+        if count >= 4 { add(beginner ? ["single_leg_stand"] : ["skater_stick", "single_leg_stand"]) }
+
+        let key = workout.id + "-balance"
+        let items = moves.map { move in
+            ResolvedItem(id: Self.stableUUID("\(key)-\(move.id)"), exercise: move, target: .seconds(Self.balanceWork),
+                         weightKg: move.usesKettlebell ? profile.safeWeight(for: move, load: .light) : nil,
+                         original: nil)
+        }
+        return ResolvedPart(id: Self.stableUUID(key), title: RoutineStage.balance.rawValue,
+                            format: .intervals(work: Self.balanceWork, rest: Self.balanceSwitch, rounds: 1),
+                            items: items, scored: false)
     }
 
     func coolDown() -> ResolvedPart {

@@ -254,6 +254,7 @@ private struct PartOverviewRow: View {
         if case .done(let result) = status { return result.scoreText }
         switch stage {
         case .warmUp: return "Mobility and activation"
+        case .balance: return "Knee and ankle stability"
         case .coolDown: return "Guided stretching and recovery"
         case nil: return part.format.shortName
         }

@@ -10,6 +10,8 @@ enum ExerciseCategory: String, CaseIterable, Codable, Identifiable {
     case carry
     case cardio
     case mobility
+    /// Single-leg control work that strengthens the knees and ankles.
+    case balance
 
     var id: String { rawValue }
 
@@ -24,6 +26,7 @@ enum ExerciseCategory: String, CaseIterable, Codable, Identifiable {
         case .carry: return "Carry"
         case .cardio: return "Cardio"
         case .mobility: return "Mobility"
+        case .balance: return "Balance"
         }
     }
 
@@ -38,6 +41,7 @@ enum ExerciseCategory: String, CaseIterable, Codable, Identifiable {
         case .carry: return "figure.walk"
         case .cardio: return "heart.fill"
         case .mobility: return "figure.flexibility"
+        case .balance: return "figure.stand"
         }
     }
 }

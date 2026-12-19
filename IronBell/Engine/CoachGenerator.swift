@@ -78,7 +78,9 @@ enum CoachGenerator {
         var parts: [WorkoutPart] = []
         var used = Set<String>()
 
+        // Warm-up, balance block and cool-down are added around the main work by the resolver.
         var remaining = minutes - 2 * RoutinePlanner.minutesPerEnd(sessionMinutes: minutes)
+            - (focus == .mobility ? 0 : RoutinePlanner.balanceMinutes(sessionMinutes: minutes))
 
         // 2. Strength block.
         let wantsStrength = focus != .engine &&

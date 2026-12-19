@@ -14,6 +14,7 @@ enum ExerciseMotions {
         all.merge(doubles) { a, _ in a }
         all.merge(bodyweight) { a, _ in a }
         all.merge(gear) { a, _ in a }
+        all.merge(balance) { a, _ in a }
         all.merge(stretches.mapValues { $0.holding() }) { a, _ in a }
         return all
     }()
@@ -302,6 +303,85 @@ enum ExerciseMotions {
         "double_bss": splitSquat(bell: .pair) { $0.arms(rack.upper, rack.lower) },
         "double_press": Motion(view: .front, bellStyle: .rack, curve: .flow, bell: .pair, contact: .doubleRack, keys: pressCycle(pair: true)),
     ]
+
+    // MARK: - Balance
+
+    /// Standing on the near leg with a soft knee, the far knee lifted to hip height.
+    private static let oneLeg = stand.legs(176, 184, .near).legs(95, 182, .far)
+
+    private static let balance: [String: Motion] = [
+        // A small, slow sway: the arms make the tiny corrections a real balance hold needs.
+        "single_leg_stand": Motion(curve: .flow, keys: [
+            oneLeg.arms(170, 150, .near).arms(190, 160, .far).time(1.4),
+            oneLeg.torso(3).arms(160, 135, .near).arms(196, 170, .far).time(1.4),
+            oneLeg.arms(176, 158, .near).arms(184, 150, .far).time(1.4),
+            oneLeg.torso(-2).arms(165, 140, .near).arms(200, 172, .far).time(1.4)
+        ]),
+        // Rise quickly, pause, then lower slowly for three counts.
+        "sl_calf_raise": Motion(keys: [
+            stand.legs(190, 255, .far).arms(150, 110, .near).time(0.6),
+            stand.legs(190, 255, .far).arms(150, 110, .near).heels(1, .near).time(0.5),
+            stand.legs(190, 255, .far).arms(150, 110, .near).heels(1, .near).time(1.4),
+            stand.legs(190, 255, .far).arms(150, 110, .near).time(0.4)
+        ]),
+        "sl_reach": Motion(keys: [
+            stand.legs(185, 195, .far).time(0.9),
+            Pose().torso(85).legs(172, 185, .near).legs(265, 265, .far).arms(170, 175).time(0.6)
+        ]),
+        "skater_stick": skaterStick(),
+        // Bell in the far hand, opposite the standing (near) leg.
+        "suitcase_balance": Motion(bellStyle: .below, curve: .flow, bell: .far, keys: [
+            oneLeg.arms(180, 180, .far).arms(165, 140, .near).time(1.5),
+            oneLeg.torso(2).arms(178, 178, .far).arms(158, 130, .near).time(1.5),
+            oneLeg.arms(180, 180, .far).arms(170, 148, .near).time(1.5),
+            oneLeg.torso(-2).arms(182, 182, .far).arms(162, 136, .near).time(1.5)
+        ]),
+    ]
+
+    /// Front view, one working leg: push off the far leg, hop sideways onto the near (working) leg,
+    /// hold the landing, then step back to the start. Only the near leg ever lands, so the player's
+    /// mirrored right-side demo shows the other leg doing the work.
+    private static func skaterStick() -> Motion {
+        // Feet in the shared wide stance are `2 * shift` apart, so stepping back needs no foot sliding.
+        let shift = skaterHalfStance
+        // Landed on the near (screen-left) leg, the free leg tucked behind it.
+        let stickNear = Pose().anchor(far: 0).dx(-shift).torso(-6)
+            .legs(170, 192, .near).legs(188, 225, .far)
+            .arms(222, 205, .near).arms(140, 160, .far)
+        // Loaded on the far leg, ready to push off toward the working leg.
+        let pushOff = Pose().anchor(far: 1).dx(shift).torso(6)
+            .legs(190, 168, .far).legs(172, 135, .near)
+            .arms(138, 155, .far).arms(220, 200, .near)
+        let flight = Pose().anchor(far: 0.5).lift(0.06)
+            .legs(212, 196, .near).legs(148, 164, .far)
+            .arms(190, 180, .near).arms(170, 180, .far)
+        // Both feet down, wide: the far foot steps back out to where the hop started.
+        let wide = Pose().legs(204, 200, .near).legs(156, 160, .far)
+            .arms(195, 185, .near).arms(165, 175, .far)
+        // Mid-step: the far foot travels back out through the air, not along the floor.
+        let stepOut = stickNear.torso(-3).legs(172, 190, .near).legs(140, 165, .far)
+            .arms(205, 190, .near).arms(160, 172, .far)
+        // Weight now on the far leg; the near foot lifts before it tucks in for the next hop.
+        let liftNear = wide.anchor(far: 1).dx(shift).torso(3).legs(230, 200, .near)
+        let tuckNear = liftNear.torso(5).legs(200, 130, .near)
+        return Motion(view: .front, keys: [
+            pushOff.time(0.3),
+            flight.dx(0).time(0.25),
+            stickNear.time(0.9), stickNear.time(0.3),
+            stepOut.time(0.22),
+            wide.anchor(far: 0).dx(-shift).time(0.001),
+            wide.anchor(far: 1).dx(shift).time(0.22),
+            liftNear.time(0.15),
+            tuckNear.time(0.15)
+        ])
+    }
+
+    /// Half the distance between the feet in the skater's wide stance.
+    private static let skaterHalfStance: Double = {
+        let wide = Motion(view: .front, keys: [Pose().legs(204, 200, .near).legs(156, 160, .far)])
+        let s = wide.frame(at: 0).skeleton
+        return abs(s.fAnkle.x - s.nAnkle.x) / 2
+    }()
 
     private static let twistSeat = Pose().legs(-9, 189, .near).legs(9, 171, .far)
     private static let climberBase = Pose().torso(80.4).legs(247, 247).arms(180, 180)

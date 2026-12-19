@@ -25,6 +25,7 @@ enum CalorieEstimator {
         case .press, .pull: return 5.0
         case .core: return 3.8
         case .mobility: return 2.3
+        case .balance: return 3.0
         }
     }
 

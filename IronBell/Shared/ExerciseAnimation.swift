@@ -47,6 +47,9 @@ struct Pose {
     var duration: Double = 0.6
     /// Overrides the motion's default bell holder for the segment that starts at this pose.
     var bell: BellHold?
+    /// Rise onto the ball of the foot (0 = flat, 1 = full calf raise). Side view only.
+    var nHeelRaise: Double = 0
+    var fHeelRaise: Double = 0
 
     fileprivate var targets: [IKTarget] = []
 
@@ -57,7 +60,13 @@ struct Pose {
         \.nUpperArm, \.nForearm, \.fUpperArm, \.fForearm,
         \.palmSupport,
         \.nThigh, \.nShin, \.fThigh, \.fShin,
-        \.lift, \.dx, \.footAnchor, \.bellFront
+        \.lift, \.dx, \.footAnchor, \.bellFront,
+        \.nHeelRaise, \.fHeelRaise
+    ]
+
+    /// Values that interpolate linearly rather than as angles.
+    static let linear: Set<WritableKeyPath<Pose, Double>> = [
+        \.lift, \.dx, \.footAnchor, \.bellFront, \.nHeelRaise, \.fHeelRaise
     ]
 }
 
@@ -114,6 +123,14 @@ extension Pose {
     func bellBehind() -> Pose { var p = self; p.bellFront = 0; return p }
     func time(_ seconds: Double) -> Pose { var p = self; p.duration = seconds; return p }
 
+    /// Raise the heel(s) onto the ball of the foot, e.g. for calf raises (0 = flat, 1 = full raise).
+    func heels(_ raise: Double, _ side: LimbSide = .both) -> Pose {
+        var p = self
+        if side != .far { p.nHeelRaise = raise }
+        if side != .near { p.fHeelRaise = raise }
+        return p
+    }
+
     /// Swap near and far limbs (handy for alternating movements in side view).
     var mirrored: Pose {
         var p = self
@@ -121,6 +138,7 @@ extension Pose {
         swap(&p.nForearm, &p.fForearm)
         swap(&p.nThigh, &p.fThigh)
         swap(&p.nShin, &p.fShin)
+        swap(&p.nHeelRaise, &p.fHeelRaise)
         p.footAnchor = 1 - p.footAnchor
         return p
     }
@@ -213,13 +231,15 @@ struct Skeleton {
             fToe = fAnkle + CGPoint(x: 0.045, y: 0)
         } else {
             // A bent knee does not imply a lifted heel. Roll onto the toes only
-            // as the shin approaches horizontal (planks, lunges, running).
-            func foot(_ shin: Double) -> CGPoint {
+            // as the shin approaches horizontal (planks, lunges, running), or for a calf raise.
+            // Pointing the foot down puts the toes below the ankle, so grounding lifts the heel.
+            func foot(_ shin: Double, heelRaise: Double) -> CGPoint {
                 let roll = min(1, max(0, (shin - 212) / 34))
-                return dir(90 + (shin - 180) * roll) * Body.foot
+                let raise = min(1, max(0, heelRaise)) * 55
+                return dir(90 + max((shin - 180) * roll, raise)) * Body.foot
             }
-            nToe = nAnkle + foot(p.nShin)
-            fToe = fAnkle + foot(p.fShin)
+            nToe = nAnkle + foot(p.nShin, heelRaise: p.nHeelRaise)
+            fToe = fAnkle + foot(p.fShin, heelRaise: p.fHeelRaise)
         }
     }
 
@@ -410,8 +430,7 @@ struct Motion {
         var result = p1
         // IK can express adjacent orientations on opposite sides of 0°.
         func adjacent(_ value: Double, to reference: Double, path: WritableKeyPath<Pose, Double>) -> Double {
-            path == \.lift || path == \.dx || path == \.footAnchor || path == \.bellFront
-                ? value : normalize(value, near: reference)
+            Pose.linear.contains(path) ? value : normalize(value, near: reference)
         }
         switch curve {
         case .ease:

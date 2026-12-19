@@ -53,9 +53,13 @@ enum ExerciseLibrary {
         "run_200": ["single_under", "high_knees"],
         "band_pull_apart": ["reverse_snow_angel", "superman"],
         "band_row": ["bent_row", "superman"],
+        // Balance
+        "suitcase_balance": ["single_leg_stand"],
+        "skater_stick": ["sl_reach", "single_leg_stand"],
+        "sl_reach": ["single_leg_stand"],
     ]
 
-    static let all: [Exercise] = kettlebell + doubles + bodyweight + gear + stretches
+    static let all: [Exercise] = kettlebell + doubles + bodyweight + gear + balance + stretches
 
     // MARK: - Kettlebell
 
@@ -865,6 +869,79 @@ enum ExerciseLibrary {
 
     /// Static stretches used by the automatic cool-down. Listed in the order they're performed:
     /// standing first, then kneeling, then on the floor.
+    // MARK: - Balance
+
+    /// Single-leg control work for stronger, more resilient knees and ankles.
+    /// All bodyweight except the suitcase balance, which adds a light bell for an offset load.
+    static let balance: [Exercise] = [
+        Exercise(
+            id: "single_leg_stand", name: "Single-Leg Balance", category: .balance,
+            muscles: [.calves, .glutes, .core], measure: .seconds, perSide: true, icon: "figure.stand",
+            summary: "Stand on one leg to train the small muscles that keep your ankle and knee stable.",
+            steps: [
+                "Stand tall and shift your weight onto one foot.",
+                "Lift the other knee to hip height and hold.",
+                "Keep the standing knee soft and over your toes, not caving in.",
+                "Switch legs when the timer tells you."
+            ],
+            cues: ["Grip the floor with your whole foot", "Eyes on a fixed point"],
+            mistakes: ["Standing knee caving inward", "Hip dropping on the lifted side"]
+        ),
+        Exercise(
+            id: "sl_calf_raise", name: "Single-Leg Calf Raise", category: .balance,
+            muscles: [.calves], perSide: true, icon: "figure.stand",
+            summary: "Rise onto the ball of one foot to build strong, resilient calves and ankles.",
+            steps: [
+                "Stand on one foot. Lightly touch a wall for balance if you need to.",
+                "Rise as high as you can onto the ball of your foot.",
+                "Pause at the top, then lower slowly for a count of three.",
+                "Finish your reps, then switch feet."
+            ],
+            cues: ["Slow on the way down", "Push through the big toe"],
+            mistakes: ["Bouncing at the bottom", "Ankle rolling outward"]
+        ),
+        Exercise(
+            id: "sl_reach", name: "Single-Leg Reach", category: .balance,
+            muscles: [.hamstrings, .glutes, .core], perSide: true, icon: "figure.cross.training",
+            summary: "A bodyweight single-leg deadlift. Hinge and reach on one leg to build knee and hip control.",
+            steps: [
+                "Stand on one leg with a soft knee.",
+                "Hinge forward and reach both hands toward the floor as your free leg extends behind you.",
+                "Keep your hips level and the standing knee over your toes.",
+                "Return to standing with control. Switch legs after your reps."
+            ],
+            cues: ["Long line from head to back heel", "Knee tracks over the middle toes"],
+            mistakes: ["Knee caving inward", "Rushing the way back up"]
+        ),
+        Exercise(
+            id: "skater_stick", name: "Skater Hop & Stick", category: .balance,
+            muscles: [.glutes, .quads, .calves], difficulty: 2, perSide: true, icon: "figure.run",
+            summary: "Hop sideways onto one leg and freeze on landing. Teaches your knee and ankle to absorb force safely. Done on one leg, then the other.",
+            steps: [
+                "Stand on the non-working leg, a short hop away from where you'll land.",
+                "Hop sideways onto the working leg, landing softly with a bent knee.",
+                "Freeze for two seconds: knee over toes, hips level.",
+                "Step back to the start and repeat. Only the working leg lands. Switch legs when told."
+            ],
+            cues: ["Land quietly", "Stick the landing before you hop again"],
+            mistakes: ["Knee collapsing inward on landing", "Landing with a straight leg"]
+        ),
+        Exercise(
+            id: "suitcase_balance", name: "Suitcase Single-Leg Balance", category: .balance,
+            requires: [.kettlebell], muscles: [.glutes, .obliques, .calves, .core],
+            difficulty: 2, measure: .seconds, perSide: true, load: .light, icon: "figure.stand",
+            summary: "Balance on one leg holding a light bell at your side. The offset weight makes your ankle, knee and hip work harder to stay stable.",
+            steps: [
+                "Hold a light bell in the hand opposite your standing leg.",
+                "Lift the other knee and hold, standing tall.",
+                "Don't let the bell pull you sideways. Keep your shoulders level.",
+                "Switch hands and legs for the other side."
+            ],
+            cues: ["Shoulders level", "Soft standing knee"],
+            mistakes: ["Leaning toward the bell", "Using a heavy bell"]
+        ),
+    ]
+
     static let stretches: [Exercise] = [
         Exercise(
             id: "forearm_stretch", name: "Wrist & Forearm Stretch", category: .mobility,
