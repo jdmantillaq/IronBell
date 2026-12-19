@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-struct PartResult: Identifiable {
-    let id = UUID()
+struct PartResult: Identifiable, Codable {
+    var id = UUID()
     let title: String
     let formatName: String
     let scoreText: String
@@ -44,8 +44,25 @@ struct WorkoutResult {
 /// Time is derived from wall-clock dates, so it stays correct if the app is briefly backgrounded.
 @Observable
 final class WorkoutEngine {
-    enum Phase: Equatable {
+    enum Phase: String, Equatable, Codable {
         case ready, countdown, running, paused, partComplete, finished
+    }
+
+    /// Everything needed to rebuild the engine after the app is closed mid-workout.
+    struct State: Codable {
+        var phase: Phase
+        var partIndex: Int
+        var stepIndex: Int
+        var partElapsed: TimeInterval
+        var stepStart: TimeInterval
+        var amrapRounds: Int
+        var results: [PartResult]
+        var partReps: Int
+        var partVolume: Double
+        var roundPartialReps: Int
+        var completedStepMetMinutes: Double
+        var bodyMassKg: Double?
+        var startedAt: Date
     }
 
     enum StepKind {
@@ -110,7 +127,9 @@ final class WorkoutEngine {
 
     let workout: ResolvedWorkout
     let cues = CueManager()
-    let startedAt = Date()
+    private(set) var startedAt = Date()
+    /// Number of work steps in each part (one round for AMRAPs), for the workout-wide counter.
+    private let workCounts: [Int]
 
     private(set) var phase: Phase = .ready
     private(set) var partIndex = 0
@@ -136,8 +155,49 @@ final class WorkoutEngine {
 
     init(workout: ResolvedWorkout) {
         self.workout = workout
+        workCounts = workout.parts.map { Self.buildSteps(for: $0).filter { $0.kind == .work }.count }
         preparePart()
     }
+
+    /// Rebuilds an engine from a saved session. A workout that was running comes back paused.
+    convenience init(workout: ResolvedWorkout, restoring state: State) {
+        self.init(workout: workout)
+        partIndex = min(max(0, state.partIndex), max(0, workout.parts.count - 1))
+        preparePart()
+        stepIndex = min(max(0, state.stepIndex), max(0, steps.count - 1))
+        partElapsed = state.partElapsed
+        stepStart = min(state.stepStart, state.partElapsed)
+        accumulated = state.partElapsed
+        amrapRounds = state.amrapRounds
+        results = state.results
+        partReps = state.partReps
+        partVolume = state.partVolume
+        roundPartialReps = state.roundPartialReps
+        completedStepMetMinutes = state.completedStepMetMinutes
+        bodyMassKg = state.bodyMassKg
+        startedAt = state.startedAt
+        switch state.phase {
+        case .running, .paused: phase = .paused
+        case .countdown, .ready: phase = .ready
+        case .partComplete, .finished: phase = state.phase
+        }
+    }
+
+    /// A snapshot of the current progress, for resuming later.
+    var state: State {
+        var elapsed = partElapsed
+        if let runStart { elapsed = max(elapsed, accumulated + Date().timeIntervalSince(runStart)) }
+        return State(phase: phase, partIndex: partIndex, stepIndex: stepIndex, partElapsed: elapsed,
+                     stepStart: stepStart, amrapRounds: amrapRounds, results: results, partReps: partReps,
+                     partVolume: partVolume, roundPartialReps: roundPartialReps,
+                     completedStepMetMinutes: completedStepMetMinutes, bodyMassKg: bodyMassKg, startedAt: startedAt)
+    }
+
+    /// Changes whenever the athlete reaches a new step, round, part or phase, signalling a good moment to save.
+    var checkpoint: String { "\(phase.rawValue)-\(partIndex)-\(stepIndex)-\(amrapRounds)" }
+
+    /// True once the athlete has started training (as opposed to only seeing the overview).
+    var hasStarted: Bool { phase != .ready || partIndex > 0 || !results.isEmpty }
 
     deinit {
         ticker?.cancel()
@@ -207,6 +267,33 @@ final class WorkoutEngine {
             return Double(stepIndex) / Double(steps.count)
         }
     }
+
+    /// Total exercises in the workout, counting one round of an AMRAP.
+    var totalExercises: Int { workCounts.reduce(0, +) }
+
+    /// 1-based position of the current (or, during rest, the next) exercise across the whole workout.
+    var exerciseNumber: Int {
+        let before = workCounts.prefix(partIndex).reduce(0, +)
+        guard !steps.isEmpty else { return min(totalExercises, before) }
+        let done = steps.prefix(stepIndex + 1).filter { $0.kind == .work }.count
+        let resting = currentStep?.kind == .rest ? 1 : 0
+        return min(totalExercises, before + max(1, done + resting))
+    }
+
+    /// How far through each part the athlete is (0...1), for a segmented progress bar.
+    var partProgress: [Double] {
+        workout.parts.indices.map { index in
+            if index < partIndex { return 1 }
+            if index > partIndex { return 0 }
+            switch phase {
+            case .partComplete, .finished: return 1
+            case .ready, .countdown: return 0
+            default: return progress
+            }
+        }
+    }
+
+    var isCoolDown: Bool { RoutineStage(rawValue: part.title) == .coolDown }
 
     var upcoming: [Step] {
         guard !steps.isEmpty else { return [] }

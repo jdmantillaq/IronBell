@@ -44,7 +44,37 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
+    /// A workout that was interrupted when the app closed, waiting for the athlete's decision.
+    @State private var pendingSession: SessionSnapshot?
+    @State private var resumed: ResumedSession?
+
     var body: some View {
+        tabs
+            .task {
+                // Offer to pick up a workout the athlete didn't finish.
+                pendingSession = SessionStore.load()
+            }
+            .alert("Resume your workout?", isPresented: Binding(
+                get: { pendingSession != nil },
+                set: { if !$0 { pendingSession = nil } }
+            ), presenting: pendingSession) { session in
+                Button("Resume") {
+                    if let engine = session.makeEngine() {
+                        resumed = ResumedSession(engine: engine)
+                    } else {
+                        SessionStore.clear()
+                    }
+                }
+                Button("Discard", role: .destructive) { SessionStore.clear() }
+            } message: { session in
+                Text("You stopped \(session.workout.name) \(session.savedAt.formatted(.relative(presentation: .named))). Pick up where you left off?")
+            }
+            .fullScreenCover(item: $resumed) { session in
+                WorkoutPlayerView(engine: session.engine)
+            }
+    }
+
+    private var tabs: some View {
         TabView {
             TodayView()
                 .tabItem { Label("Coach", systemImage: "bolt.heart.fill") }
@@ -58,4 +88,10 @@ struct MainTabView: View {
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
         }
     }
+}
+
+/// Wraps a restored engine so it can drive `fullScreenCover(item:)`.
+private struct ResumedSession: Identifiable {
+    let id = UUID()
+    let engine: WorkoutEngine
 }

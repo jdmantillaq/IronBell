@@ -1,26 +1,56 @@
 import SwiftUI
 
+/// Workout mode: a full-screen, step-by-step flow from overview through warm-up, training,
+/// cool-down and results, without needing to leave the player.
 struct WorkoutPlayerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(ProfileStore.self) private var store
     @State private var engine: WorkoutEngine
     @State private var confirmEnd = false
+    @State private var showOverview: Bool
+    /// The exercise whose how-to guide is open, if any.
+    @State private var guideExercise: Exercise?
+    @State private var resumeAfterGuide = false
 
     init(workout: ResolvedWorkout) {
         _engine = State(initialValue: WorkoutEngine(workout: workout))
+        _showOverview = State(initialValue: true)
+    }
+
+    /// Resumes a session that was saved when the app closed.
+    init(engine: WorkoutEngine) {
+        _engine = State(initialValue: engine)
+        _showOverview = State(initialValue: false)
     }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            switch engine.phase {
-            case .finished:
-                WorkoutSummaryView(engine: engine) { dismiss() }
-            case .partComplete:
-                PartCompleteView(engine: engine) { confirmEnd = true }
-            default:
-                activeView
+            if showOverview {
+                WorkoutOverviewView(workout: engine.workout, unit: store.profile.unit, results: [], onClose: {
+                    engine.stop()
+                    dismiss()
+                }) {
+                    Button {
+                        showOverview = false
+                        engine.begin()
+                    } label: {
+                        Label("Start workout", systemImage: "play.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                }
+                .transition(.opacity)
+            } else {
+                switch engine.phase {
+                case .finished:
+                    WorkoutSummaryView(engine: engine) { close() }
+                case .partComplete:
+                    PartCompleteView(engine: engine, unit: store.profile.unit) { confirmEnd = true }
+                default:
+                    activeView
+                }
             }
 
             if engine.phase == .countdown {
@@ -32,6 +62,26 @@ struct WorkoutPlayerView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: engine.phase)
+        .animation(.easeInOut(duration: 0.25), value: showOverview)
+        // Save progress at every step so the session can be resumed if the app is closed.
+        .onChange(of: engine.checkpoint) { SessionStore.save(engine) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { SessionStore.save(engine) }
+        }
+        .sheet(item: $guideExercise, onDismiss: {
+            if resumeAfterGuide { engine.resume() }
+            resumeAfterGuide = false
+        }) { exercise in
+            NavigationStack {
+                ExerciseDetailView(exercise: exercise)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Back to workout") { guideExercise = nil }
+                        }
+                    }
+            }
+            .preferredColorScheme(.dark)
+        }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             engine.cues.voiceEnabled = store.profile.voiceCues
@@ -50,8 +100,7 @@ struct WorkoutPlayerView: View {
                 Button("Finish and save") { engine.endWorkout() }
             }
             Button("Discard workout", role: .destructive) {
-                engine.stop()
-                dismiss()
+                close()
             }
             Button("Keep going", role: .cancel) {}
         } message: {
@@ -60,11 +109,27 @@ struct WorkoutPlayerView: View {
         .statusBarHidden(engine.phase == .running)
     }
 
+    /// Leaves workout mode for good: the session no longer needs to be resumable.
+    private func close() {
+        SessionStore.clear()
+        engine.stop()
+        dismiss()
+    }
+
+    /// Opens the how-to guide, pausing the clock while the athlete reads it.
+    private func showGuide(for exercise: Exercise) {
+        resumeAfterGuide = engine.phase == .running
+        if resumeAfterGuide { engine.pause() }
+        guideExercise = exercise
+    }
+
     // MARK: - Active
 
     private var activeView: some View {
         VStack(spacing: 0) {
             topBar
+            WorkoutProgressBar(parts: engine.partProgress, current: engine.partIndex)
+                .padding(.top, 10)
             Spacer(minLength: 8)
             clock
             Label("Est. active · \(Fmt.activeEnergy(engine.estimatedActiveKcal))", systemImage: "flame.fill")
@@ -109,11 +174,18 @@ struct WorkoutPlayerView: View {
 
             Spacer()
 
-            Text("\(engine.partIndex + 1)/\(engine.workout.parts.count)")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 40, height: 40)
+            // Exercise counter across the whole workout, e.g. "03 / 12".
+            VStack(spacing: 0) {
+                Text(String(format: "%02d", engine.exerciseNumber))
+                    .font(.subheadline.weight(.heavy))
+                Text("/ \(String(format: "%02d", engine.totalExercises))")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .monospacedDigit()
+            .frame(width: 40, height: 40)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Exercise \(engine.exerciseNumber) of \(engine.totalExercises)")
         }
         .padding(.top, 8)
     }
@@ -178,6 +250,13 @@ struct WorkoutPlayerView: View {
                             .font(.headline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                        Button {
+                            showGuide(for: next.exercise)
+                        } label: {
+                            Label("How to do it", systemImage: "info.circle")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(Color.rest)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -226,6 +305,18 @@ struct WorkoutPlayerView: View {
                             }
                         }
                         Spacer(minLength: 0)
+                        Button {
+                            showGuide(for: item.exercise)
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.title2)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("How to do \(item.exercise.name)")
+                    }
+                    if engine.isCoolDown {
+                        BreathingGuide(isActive: engine.phase == .running)
                     }
                 }
                 .card(padding: 14)
@@ -372,62 +463,100 @@ struct CountdownOverlay: View {
 
 // MARK: - Between parts
 
+/// After each block, return to the workout plan: finished blocks are ticked off with their
+/// results, the next block is highlighted, and the athlete starts it when ready.
 struct PartCompleteView: View {
     let engine: WorkoutEngine
+    let unit: WeightUnit
     let onEnd: () -> Void
 
-    var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 60))
-                .foregroundStyle(Color.ember)
-            if let last = engine.results.last {
-                VStack(spacing: 6) {
-                    Text("\(last.title) complete")
-                        .font(.title.bold())
-                    Text(last.scoreText)
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-            }
+    private var nextIsCoolDown: Bool {
+        engine.nextPart.map { RoutineStage(rawValue: $0.title) == .coolDown } ?? false
+    }
 
-            if let next = engine.nextPart {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Up next")
-                    HStack {
-                        Text(next.title).font(.title2.bold())
-                        Spacer()
-                        Chip(text: next.format.shortName, icon: next.format.kind.icon, color: .ember)
-                    }
-                    Text(next.format.explanation)
-                        .font(.subheadline)
+    var body: some View {
+        WorkoutOverviewView(workout: engine.workout, unit: unit, results: engine.results, onClose: onEnd) {
+            VStack(spacing: 12) {
+                Button {
+                    engine.startNextPart()
+                } label: {
+                    Label("Start \(engine.nextPart?.title ?? "next part")", systemImage: "play.fill")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                if nextIsCoolDown {
+                    Button("Skip cool-down and finish") { engine.endWorkout() }
                         .foregroundStyle(.secondary)
-                    ForEach(next.items) { item in
-                        HStack {
-                            Text(item.exercise.name)
-                            Spacer()
-                            if next.showsTargets {
-                                Text(item.targetLabel).foregroundStyle(.secondary)
-                            }
-                        }
-                        .font(.subheadline)
+                } else {
+                    Button("End workout", action: onEnd)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Progress
+
+/// One segment per workout block (warm-up, main parts, cool-down), filled as each is completed.
+struct WorkoutProgressBar: View {
+    let parts: [Double]
+    let current: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, value in
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.12))
+                        Capsule()
+                            .fill(index == current ? Color.ember : Color.ember.opacity(0.6))
+                            .frame(width: proxy.size.width * min(1, max(0, value)))
                     }
                 }
-                .card()
+                .frame(height: 4)
             }
-            Spacer()
-            Button {
-                engine.startNextPart()
-            } label: {
-                Label("Start \(engine.nextPart?.title ?? "next part")", systemImage: "play.fill")
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            Button("End workout", action: onEnd)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 8)
         }
-        .padding(.horizontal, 20)
+        .animation(.linear(duration: 0.2), value: parts)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Block \(current + 1) of \(parts.count)")
+    }
+}
+
+// MARK: - Cool-down
+
+/// A slow pulsing circle that paces breathing during stretches: 4 s in, 4 s out.
+struct BreathingGuide: View {
+    let isActive: Bool
+    private let cycle: TimeInterval = 8
+
+    var body: some View {
+        TimelineView(.animation(paused: !isActive)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+            let inhaling = t < cycle / 2
+            // Smooth 0...1...0 over one cycle.
+            let amount = (1 - cos(t / cycle * 2 * .pi)) / 2
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color.rest.opacity(0.15))
+                    Circle()
+                        .fill(Color.rest.opacity(0.5))
+                        .scaleEffect(0.4 + 0.6 * amount)
+                }
+                .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isActive ? (inhaling ? "Breathe in…" : "Breathe out…") : "Breathe slowly")
+                        .font(.headline)
+                        .foregroundStyle(Color.rest)
+                    Text("Relax into the stretch. No bouncing.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Breathe slowly: four seconds in, four seconds out")
     }
 }
 

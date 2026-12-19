@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the athlete aims for in one item of a workout.
-enum RepTarget: Hashable {
+enum RepTarget: Hashable, Codable {
     case reps(Int)
     case seconds(Int)
     case meters(Int)
@@ -61,7 +61,7 @@ enum FormatKind: String, CaseIterable, Identifiable {
     }
 }
 
-enum WorkoutFormat: Hashable {
+enum WorkoutFormat: Hashable, Codable {
     /// As many rounds as possible in the time.
     case amrap(minutes: Int)
     /// Every `every` seconds on the clock, perform the next item. Rest the remainder.

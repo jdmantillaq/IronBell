@@ -73,6 +73,9 @@ struct WorkoutSummaryView: View {
                     }
                 }
                 .card()
+
+                weeklyProgress
+
                 if result.parts.count > 1 {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeader(title: "Breakdown")
@@ -136,6 +139,36 @@ struct WorkoutSummaryView: View {
             }
             .padding(.horizontal, 20)
         }
+    }
+
+    /// Where this session leaves the athlete against their weekly training goal.
+    private var weeklyProgress: some View {
+        let calendar = Calendar.current
+        let weekStart = calendar.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        let done = logs.filter { $0.date >= weekStart }.count + 1  // includes this session
+        let goal = max(1, store.profile.trainingDaysPerWeek)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Training progress", systemImage: "chart.bar.fill")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(min(done, goal)) of \(goal) this week")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Color.ember)
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<goal, id: \.self) { index in
+                    Capsule()
+                        .fill(index < done ? Color.ember : Color.white.opacity(0.12))
+                        .frame(height: 6)
+                }
+            }
+            Text(done >= goal ? "Weekly goal reached. Recovery counts too, so rest well." : "\(goal - done) more session\(goal - done == 1 ? "" : "s") to hit your weekly goal.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .card()
+        .accessibilityElement(children: .combine)
     }
 
     private func save(_ result: WorkoutResult) {

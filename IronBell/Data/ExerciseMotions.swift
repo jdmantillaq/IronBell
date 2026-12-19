@@ -150,16 +150,50 @@ enum ExerciseMotions {
         return Motion(bell: .near, keys: ascent + descent)
     }
 
+    /// One-arm snatch: hike, hip snap, high pull close to the body, punch through to lockout,
+    /// then tip the bell over and let it fall in front into the next backswing.
+    ///
+    /// Joints interpolate along the shortest angle, so every step here moves the arm less than
+    /// 180° and in the right direction. Jumping straight from lockout (0°) to the backswing (~240°)
+    /// would swing the arm backwards over the head.
+    private static func snatch() -> Motion {
+        let freeArmDown = (upper: 186.0, lower: 178.0)
+        let hike = backswingOneArm
+        let drive = Pose().torso(12).legs(166, 182).arms(172, 170, .near).arms(196, 182, .far)
+        // Elbow leads and the bell travels close to the body: the elbow lifts while the forearm
+        // still hangs, then the forearm flips up as the hand passes the face.
+        // The forearm turns back toward the chest (250° → 335°) instead of out in front (176° → 90° → 22°),
+        // keeping the bell tight to the body like a real high pull.
+        let elbowLift = stand.torso(-1).arms(118, 176, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let highPull = stand.torso(-2).arms(96, 250, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let flip = stand.torso(-2).arms(62, 335, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let punch = stand.torso(-3).arms(42, 8, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let top = stand.torso(-2).arms(lockout.upper, lockout.lower, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        // On the way down, the bell tips over the hand and falls in front, then the hips load.
+        let tip = stand.torso(-5).arms(38, 66, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let fall = stand.torso(-3).arms(112, 122, .near).arms(freeArmDown.upper, freeArmDown.lower, .far)
+        let catchPose = stand.torso(18).legs(160, 183).arms(168, 168, .near).arms(196, 186, .far)
+        // Starts on the punch so the still preview (the second key) shows the overhead lockout.
+        return Motion(curve: .flow, bell: .near, keys: [
+            punch.time(0.14),
+            top.time(0.32),
+            top.time(0.26),
+            tip.time(0.2),
+            fall.time(0.17),
+            catchPose.time(0.18),
+            hike.time(0.26),
+            drive.time(0.15),
+            elbowLift.time(0.13),
+            highPull.time(0.13),
+            flip.time(0.14)
+        ])
+    }
+
     private static let kettlebell: [String: Motion] = [
         "two_hand_swing": swing(.both),
         "one_arm_swing": swing(.near),
         "alt_swing": swing(.near, alternating: true),
-        "snatch": Motion(bell: .near, keys: [
-            backswingOneArm.time(0.45),
-            stand.torso(-2).arms(100, 45, .near).arms(170, 175, .far).time(0.25),
-            stand.arms(lockout.upper, lockout.lower, .near).time(0.55),
-            stand.arms(lockout.upper, lockout.lower, .near).time(0.4)
-        ]),
+        "snatch": snatch(),
         "kb_clean": clean(),
         "high_pull": Motion(view: .front, bellStyle: .below, curve: .flow, bell: .both, contact: .sumoPull, keys: [
             sumoStart.time(0.24),
@@ -430,14 +464,7 @@ enum ExerciseMotions {
             stand.lift(0.1).arms(172, 130).legs(180, 192).time(0.16),
             stand.lift(0.07).arms(172, 130).legs(180, 190).time(0.16)
         ]),
-        "box_jump": Motion(props: [.box(x0: 0.38, x1: 0.8, height: 0.3)], keys: [
-            stand.time(0.4),
-            Pose().torso(30).legs(140, 200).arms(230, 230).time(0.3),
-            Pose().torso(10).lift(0.42).dx(0.3).legs(100, 200).arms(40, 40).time(0.25),
-            Pose().torso(30).lift(0.3).dx(0.6).legs(130, 205).arms(110, 110).time(0.35),
-            stand.lift(0.3).dx(0.6).time(0.5),
-            stand.lift(0.32).dx(0.3).legs(170, 190).time(0.45)
-        ]),
+        "box_jump": boxJump(),
         "step_up": stepUp(),
         "bulgarian_split_squat": splitSquat { $0.arms(160, 40) },
         "bench_dip": Motion(props: [.benchUnderHands], keys: [
@@ -553,6 +580,59 @@ enum ExerciseMotions {
                 .arms(150, 57, .near).arms(233, 149, .far)
         ].map { $0.time(0.09) }
         return Motion(anchor: .hip, curve: .flow, keys: half + half.map(\.mirrored))
+    }
+
+    /// Jump onto the box, land softly, stand tall, then step back down one foot at a time
+    /// (as the exercise instructions say) so the loop ends exactly where it started.
+    ///
+    /// `dx` is the near ankle's x (or the far ankle's with `anchor(far: 1)`) and `lift` is the
+    /// height of the lowest point, so feet on the box sit at `height`.
+    private static func boxJump() -> Motion {
+        let height = 0.3
+        // The back foot lands where it started, so nothing slides when the loop restarts.
+        let start = 0.24, onBox = 0.55, floorBehind = start - 0.05
+        let load = Pose().torso(38, head: -10).legs(132, 206).arms(236, 232).dx(start)
+        let takeoff = Pose().torso(6).legs(176, 184).arms(25, 20).lift(0.04).dx(start + 0.02)
+        // Rise mostly straight up, so the toes clear the box edge before travelling over it.
+        let peak = Pose().torso(22).legs(92, 198).arms(70, 60).lift(height + 0.12).dx(0.34)
+        let land = Pose().torso(30).legs(128, 206).arms(115, 100).lift(height).dx(onBox)
+        let absorb = Pose().torso(36).legs(120, 208).arms(120, 105).lift(height).dx(onBox)
+        let top = stand.lift(height).dx(onBox)
+        // Step down: the back foot reaches behind the box and lowers to the floor, then the front foot
+        // lifts, comes back over the edge and lowers in front of the box. With `anchor(far: 1)` the
+        // planted back foot stays put. Positions are hip-relative; the hips settle back over the floor
+        // foot (a long step off the box) so the bent front knee stays clear of the box face.
+        let arms = (upper: 172.0, lower: 158.0)
+        let hipOverBackFoot = 0.10, hipHeight = 0.47
+        let reachBack = stand.torso(6).arms(175, 160)
+            .place(.near, 0.04, -0.42).place(.far, -0.16, -0.36).lift(height).dx(onBox)
+        func stepping(_ nearX: Double, _ nearY: Double) -> Pose {
+            stand.torso(10).arms(arms.upper, arms.lower)
+                .place(.near, nearX, nearY).place(.far, -hipOverBackFoot, -hipHeight).anchor(far: 1).dx(floorBehind)
+        }
+        // Halfway through lowering: hips sink and move back while the front foot stays on the box.
+        let lowering = stand.torso(9).arms(arms.upper, arms.lower)
+            .place(.near, 0.15, -0.29).place(.far, -0.14, -0.21).lift(height).dx(onBox)
+        let stepDown = stepping(onBox - floorBehind - hipOverBackFoot, height - hipHeight)  // front foot still on the box
+        let frontLift = stepping(0.20, -0.12)   // lift it off the box
+        let frontBack = stepping(0.04, -0.13)   // back over the edge
+        let frontLower = stepping(0.02, -0.36)  // lower in front of the box
+        return Motion(props: [.box(x0: 0.42, x1: 0.82, height: height)], keys: [
+            stand.dx(start).time(0.35),
+            load.time(0.28),
+            takeoff.time(0.12),
+            peak.time(0.2),
+            land.time(0.16),
+            absorb.time(0.14),
+            top.time(0.3),
+            top.time(0.3),
+            reachBack.time(0.2),
+            lowering.time(0.16),
+            stepDown.time(0.24),
+            frontLift.time(0.14),
+            frontBack.time(0.14),
+            frontLower.time(0.18)
+        ])
     }
 
     private static func stepUp() -> Motion {
